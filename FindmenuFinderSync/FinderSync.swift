@@ -42,13 +42,31 @@ final class FinderSync: FIFinderSync {
             item.target = self
             item.tag = tag
             switch action.type {
-            case .openApp: item.image = config.apps.first { $0.id == action.app }.map { NSWorkspace.shared.icon(forFile: $0.path) }
-            case .goTo, .moveTo, .copyTo: item.image = NSWorkspace.shared.icon(for: .folder)
+            case .openApp: item.image = config.apps.first { $0.id == action.app }.map { icon($0.path) }
+            case .goTo, .moveTo, .copyTo: item.image = icon(nil)
             default: break
             }
-            item.image?.size = NSSize(width: 16, height: 16)
         }
         return menu.items.isEmpty ? nil : menu
+    }
+
+    // 菜单整份复制给访达，系统图标带 32 种尺寸、打包后几十 MB，会拖慢右键；缩成 16 点的小图并缓存
+    private var icons: [String: NSImage] = [:]
+
+    private func icon(_ path: String?) -> NSImage {
+        let key = path ?? ""
+        if let cached = icons[key] { return cached }
+        let source = path.map { NSWorkspace.shared.icon(forFile: $0) } ?? NSWorkspace.shared.icon(for: .folder)
+        let small = NSImage(size: NSSize(width: 16, height: 16))
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        source.draw(in: NSRect(x: 0, y: 0, width: 32, height: 32))
+        NSGraphicsContext.restoreGraphicsState()
+        small.addRepresentation(rep)
+        icons[key] = small
+        return small
     }
 
     @objc private func run(_ sender: NSMenuItem) {
