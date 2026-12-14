@@ -1,0 +1,39 @@
+name: Findmenu
+options:
+  deploymentTarget:
+    macOS: '13.0'
+settings:
+  SWIFT_VERSION: '5.0'
+  CURRENT_PROJECT_VERSION: 1
+  MARKETING_VERSION: '1.0'
+targets:
+  Findmenu:
+    type: application
+    platform: macOS
+    sources: [Findmenu]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.uhovohu.findmenu
+      CODE_SIGN_ENTITLEMENTS: Findmenu/Findmenu.entitlements
+    info:
+      path: Findmenu/Info.plist
+      properties:
+        LSUIElement: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.uhovohu.findmenu
+            CFBundleURLSchemes: [findmenu]
+    dependencies:
+      - target: FindmenuFinderSync
+        embed: true
+  FindmenuFinderSync:
+    type: app-extension
+    platform: macOS
+    sources: [FindmenuFinderSync]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.uhovohu.findmenu.FinderSync
+      CODE_SIGN_ENTITLEMENTS: FindmenuFinderSync/FindmenuFinderSync.entitlements
+    info:
+      path: FindmenuFinderSync/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.FinderSync
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FinderSync
