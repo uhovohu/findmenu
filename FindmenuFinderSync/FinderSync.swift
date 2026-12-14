@@ -5,6 +5,10 @@ final class FinderSync: FIFinderSync {
     override init() {
         super.init()
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
+        if let config = try? Config.read() {
+            for app in config.apps { loadIcon(app.path) }
+            if !config.folders.isEmpty { loadIcon(nil) }
+        }
     }
 
     override func menu(for kind: FIMenuKind) -> NSMenu? {
@@ -24,8 +28,10 @@ final class FinderSync: FIFinderSync {
         }
         guard let config = try? Config.read(), let entries = config.menus[group.rawValue] else { return nil }
         let menu = NSMenu()
+        lazy var hasCut = FileManager.default.fileExists(atPath: Config.cutFile.path)
         for (index, entry) in entries.enumerated() where entry.enabled {
             let action = entry.action
+            if action.type == .paste && !hasCut { continue }
             if action.type == .runCommand && config.command(for: action, urls: urls) == nil { continue }
             let tag = index << 2 | Request.Group.allCases.firstIndex(of: group)!
             if action.type == .newFile {
@@ -42,7 +48,7 @@ final class FinderSync: FIFinderSync {
             item.target = self
             item.tag = tag
             switch action.type {
-            case .openApp: item.image = config.apps.first { $0.id == action.app }.map { icon($0.path) }
+            case .openApp: item.image = config.apps.first { $0.id == action.app }.flatMap { icon($0.path) }
             case .goTo, .moveTo, .copyTo: item.image = icon(nil)
             default: break
             }
@@ -53,9 +59,15 @@ final class FinderSync: FIFinderSync {
     // 菜单整份复制给访达，系统图标带 32 种尺寸、打包后几十 MB，会拖慢右键；缩成 16 点的小图并缓存
     private var icons: [String: NSImage] = [:]
 
-    private func icon(_ path: String?) -> NSImage {
+    private func icon(_ path: String?) -> NSImage? {
+        if let cached = icons[path ?? ""] { return cached }
+        DispatchQueue.main.async { self.loadIcon(path) }
+        return nil
+    }
+
+    private func loadIcon(_ path: String?) {
         let key = path ?? ""
-        if let cached = icons[key] { return cached }
+        guard icons[key] == nil else { return }
         let source = path.map { NSWorkspace.shared.icon(forFile: $0) } ?? NSWorkspace.shared.icon(for: .folder)
         let small = NSImage(size: NSSize(width: 16, height: 16))
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
@@ -66,7 +78,6 @@ final class FinderSync: FIFinderSync {
         NSGraphicsContext.restoreGraphicsState()
         small.addRepresentation(rep)
         icons[key] = small
-        return small
     }
 
     @objc private func run(_ sender: NSMenuItem) {
@@ -77,6 +88,9 @@ final class FinderSync: FIFinderSync {
         let file = sender.tag >> 16
         let request = Request(group: group, index: (sender.tag & 0xffff) >> 2,
                               fileIndex: file == 0 ? nil : file - 1, urls: urls)
-        if let url = request.url { NSWorkspace.shared.open(url) }
+        // 不激活主程序：访达留在前台，新建文件后选中时不闪
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        if let url = request.url { NSWorkspace.shared.open(url, configuration: configuration) }
     }
 }

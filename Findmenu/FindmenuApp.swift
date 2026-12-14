@@ -50,6 +50,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let urls = request.urls
         let workspace = NSWorkspace.shared
         switch action.type {
+        case .airDrop:
+            guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else {
+                throw CocoaError(.featureUnsupported)
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            service.perform(withItems: urls)
+        case .cut:
+            try JSONEncoder().encode(urls.map(\.path)).write(to: Config.cutFile, options: .atomic)
+        case .paste:
+            let record = try Data(contentsOf: Config.cutFile)
+            let paths = try JSONDecoder().decode([String].self, from: record)
+            let sources = paths.filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+            try await transfer(sources, to: urls[0], move: true)
+            if try Data(contentsOf: Config.cutFile) == record {
+                try FileManager.default.removeItem(at: Config.cutFile)
+            }
         case .openApp:
             guard let app = config.apps.first(where: { $0.id == action.app }) else { throw ConfigError() }
             let application = URL(fileURLWithPath: app.path)

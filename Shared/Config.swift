@@ -35,7 +35,7 @@ struct Config: Decodable {
 
     struct Action: Decodable {
         enum Kind: String, Decodable {
-            case openApp, goTo, newFile, runCommand, moveTo, copyTo
+            case openApp, goTo, newFile, runCommand, moveTo, copyTo, airDrop, cut, paste
         }
         let type: Kind
         let app, folder, command: String?
@@ -50,6 +50,7 @@ struct Config: Decodable {
     static let directory = URL(fileURLWithPath: String(cString: getpwuid(getuid()).pointee.pw_dir))
         .appending(path: "Library/Application Support/Findmenu")
     static let file = directory.appending(path: "config.json")
+    static let cutFile = directory.appending(path: "cut.json")
 
     static func read() throws -> Config {
         try JSONDecoder().decode(Config.self, from: Data(contentsOf: file))
