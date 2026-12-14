@@ -80,7 +80,7 @@ struct SettingsView: View {
                     case .folders: FoldersPage(config: $store.config)
                     case .newFiles: NewFilesPage(config: $store.config, initialSelection: previewSelectFirst ? 0 : nil)
                     case .commands: CommandsPage(config: $store.config, initialSelection: previewSelectFirst ? store.config.commands.first?.id : nil)
-                    case .menus: MenusPlaceholderPage()
+                    case .menus: MenusPage(config: $store.config)
                     }
                 }
                 .padding(20)
@@ -176,7 +176,7 @@ private struct AppsPage: View {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
                         .resizable()
                         .frame(width: 20, height: 20)
-                    Text(displayName(for: app.path))
+                    Text(app.displayName)
                         .lineLimit(1)
                     Spacer()
                     Toggle("带上选中项", isOn: $app.withTarget)
@@ -185,11 +185,6 @@ private struct AppsPage: View {
                 .tag(app.id)
             }
         }
-    }
-
-    private func displayName(for path: String) -> String {
-        let name = FileManager.default.displayName(atPath: path)
-        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
     private func addApp() {
@@ -231,7 +226,7 @@ private struct FoldersPage: View {
                     Image(nsImage: NSWorkspace.shared.icon(for: .folder))
                         .resizable()
                         .frame(width: 20, height: 20)
-                    Text(FileManager.default.displayName(atPath: folder.path))
+                    Text(folder.displayName)
                         .lineLimit(1)
                     Text((folder.path as NSString).abbreviatingWithTildeInPath)
                         .foregroundStyle(.secondary)
@@ -283,7 +278,7 @@ private struct NewFilesPage: View {
             ) {
                 List(Array(config.newFiles.enumerated()), id: \.offset, selection: $selection) { index, file in
                     HStack(spacing: 8) {
-                        Text(rowTitle(file))
+                        Text(file.displayName)
                             .lineLimit(1)
                         if !file.ext.isEmpty {
                             Text(".\(file.ext)")
@@ -323,11 +318,6 @@ private struct NewFilesPage: View {
     private var validIndex: Int? {
         guard let selection, config.newFiles.indices.contains(selection) else { return nil }
         return selection
-    }
-
-    private func rowTitle(_ file: Config.NewFile) -> String {
-        if let title = file.title, !title.isEmpty { return title }
-        return file.ext.isEmpty ? "未命名" : file.ext
     }
 
     private func titleBinding(at index: Int) -> Binding<String> {
@@ -463,16 +453,5 @@ private struct CommandsPage: View {
         guard let id = selection else { return }
         config.removeCommand(id: id)
         selection = nil
-    }
-}
-
-private struct MenusPlaceholderPage: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("菜单").font(.headline)
-            Text("菜单设置将在后续版本中提供")
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
     }
 }

@@ -22,7 +22,7 @@ struct FindmenuApp: App {
         Window("Findmenu 设置", id: "settings") {
             SettingsView(store: store)
         }
-        .defaultSize(width: 680, height: 460)
+        .defaultSize(width: 720, height: 480)
     }
 }
 
