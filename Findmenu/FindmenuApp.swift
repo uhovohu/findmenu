@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         case .newFile:
             guard let index = request.fileIndex, config.newFiles.indices.contains(index) else { throw ConfigError() }
             let directory = request.group == .container ? urls[0] : urls[0].deletingLastPathComponent()
-            let created = try config.newFiles[index].create(in: directory)
+            let created = try await config.newFiles[index].create(in: directory)
             workspace.activateFileViewerSelecting([created])
         case .goTo, .moveTo, .copyTo:
             guard let folder = config.folders.first(where: { $0.id == action.folder }) else { throw ConfigError() }

@@ -25,7 +25,7 @@ private func uniqueDestination(_ url: URL, write: (URL) throws -> Void) throws -
 }
 
 extension Config.NewFile {
-    func create(in directory: URL) throws -> URL {
+    func create(in directory: URL) async throws -> URL {
         try uniqueDestination(directory.appending(component: "未命名.\(ext)")) { destination in
             if let template {
                 try FileManager.default.copyItem(at: Config.templates.appending(component: template), to: destination)

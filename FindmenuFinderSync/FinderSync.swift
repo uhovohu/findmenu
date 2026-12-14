@@ -28,12 +28,13 @@ final class FinderSync: FIFinderSync {
         }
         guard let config = try? Config.read(), let entries = config.menus[group.rawValue] else { return nil }
         let menu = NSMenu()
+        let groupTag = Request.Group.allCases.firstIndex(of: group)!
         lazy var hasCut = FileManager.default.fileExists(atPath: Config.cutFile.path)
         for (index, entry) in entries.enumerated() where entry.enabled {
             let action = entry.action
             if action.type == .paste && !hasCut { continue }
             if action.type == .runCommand && config.command(for: action, urls: urls) == nil { continue }
-            let tag = index << 2 | Request.Group.allCases.firstIndex(of: group)!
+            let tag = index << 2 | groupTag
             if action.type == .newFile {
                 let submenu = NSMenu()
                 for (fileIndex, file) in config.newFiles.enumerated() {
@@ -53,7 +54,7 @@ final class FinderSync: FIFinderSync {
             default: break
             }
         }
-        return menu.items.isEmpty ? nil : menu
+        return menu.numberOfItems == 0 ? nil : menu
     }
 
     // 菜单整份复制给访达，系统图标带 32 种尺寸、打包后几十 MB，会拖慢右键；缩成 16 点的小图并缓存
