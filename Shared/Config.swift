@@ -1,24 +1,31 @@
 import Foundation
 
-struct Config: Decodable {
-    struct App: Decodable {
-        let id, path: String
-        let withTarget: Bool
+struct Config: Codable, Equatable {
+    struct App: Codable, Equatable, Identifiable {
+        var id, path: String
+        var withTarget: Bool
     }
 
-    struct Folder: Decodable {
-        let id, path: String
+    struct Folder: Codable, Equatable, Identifiable {
+        var id, path: String
     }
 
-    struct NewFile: Decodable {
-        let ext: String
-        let title, template: String?
+    struct NewFile: Codable, Equatable {
+        var ext: String
+        var title, template: String?
     }
 
-    struct Command: Decodable {
-        let id, command: String
-        let extensions: [String]
-        let confirm, notify: Bool
+    struct Command: Codable, Equatable, Identifiable {
+        var id: String
+        var name: String?
+        var command: String
+        var extensions: [String]
+        var confirm, notify: Bool
+
+        var displayName: String {
+            if let name, !name.isEmpty { return name }
+            return id
+        }
 
         func accepts(_ urls: [URL]) -> Bool {
             extensions.isEmpty || urls.allSatisfy { url in
@@ -27,37 +34,64 @@ struct Config: Decodable {
         }
     }
 
-    struct Item: Decodable {
-        let title: String
-        let enabled: Bool
-        let action: Action
+    struct Item: Codable, Equatable {
+        var title: String
+        var enabled: Bool
+        var action: Action
     }
 
-    struct Action: Decodable {
-        enum Kind: String, Decodable {
+    struct Action: Codable, Equatable {
+        enum Kind: String, Codable {
             case openApp, goTo, newFile, runCommand, moveTo, copyTo, airDrop, cut, paste
         }
-        let type: Kind
-        let app, folder, command: String?
+        var type: Kind
+        var app, folder, command: String?
     }
 
-    let apps: [App]
-    let folders: [Folder]
-    let newFiles: [NewFile]
-    let commands: [Command]
-    let menus: [String: [Item]]
+    var apps: [App]
+    var folders: [Folder]
+    var newFiles: [NewFile]
+    var commands: [Command]
+    var menus: [String: [Item]]
 
     static let directory = URL(fileURLWithPath: String(cString: getpwuid(getuid()).pointee.pw_dir))
         .appending(path: "Library/Application Support/Findmenu")
     static let file = directory.appending(path: "config.json")
     static let cutFile = directory.appending(path: "cut.json")
 
-    static func read() throws -> Config {
-        try JSONDecoder().decode(Config.self, from: Data(contentsOf: file))
+    static func read(from url: URL = file) throws -> Config {
+        try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
+    }
+
+    func write(to url: URL = file) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(self).write(to: url, options: .atomic)
     }
 
     func command(for action: Action, urls: [URL]) -> Command? {
         commands.first { $0.id == action.command && $0.accepts(urls) }
+    }
+
+    mutating func removeApp(id: String) {
+        apps.removeAll { $0.id == id }
+        removeMenuItems { $0.action.app == id }
+    }
+
+    mutating func removeFolder(id: String) {
+        folders.removeAll { $0.id == id }
+        removeMenuItems { $0.action.folder == id }
+    }
+
+    mutating func removeCommand(id: String) {
+        commands.removeAll { $0.id == id }
+        removeMenuItems { $0.action.command == id }
+    }
+
+    private mutating func removeMenuItems(where match: (Item) -> Bool) {
+        for key in menus.keys {
+            menus[key]?.removeAll(where: match)
+        }
     }
 }
 

@@ -6,9 +6,25 @@ struct ConfigError: LocalizedError {
 
 extension Config {
     static let templates = directory.appending(path: "templates")
+
+    static func installDefaults(overwrite: Bool) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: templates, withIntermediateDirectories: true)
+        for ext in ["docx", "xlsx", "pptx"] {
+            let destination = templates.appending(path: "blank.\(ext)")
+            if !manager.fileExists(atPath: destination.path),
+               let source = Bundle.main.url(forResource: "blank", withExtension: ext) {
+                try manager.copyItem(at: source, to: destination)
+            }
+        }
+        if overwrite || !manager.fileExists(atPath: file.path),
+           let source = Bundle.main.url(forResource: "default", withExtension: "json") {
+            try Data(contentsOf: source).write(to: file, options: .atomic)
+        }
+    }
 }
 
-private func uniqueDestination(_ url: URL, write: (URL) throws -> Void) throws -> URL {
+func uniqueDestination(_ url: URL, write: (URL) throws -> Void) throws -> URL {
     var destination = url
     var number = 1
     while true {
@@ -67,7 +83,7 @@ extension Config.Command {
         if process.terminationStatus != 0 {
             let detail = String(decoding: data, as: UTF8.self)
             throw NSError(domain: "Findmenu", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: "\(id) 退出码 \(process.terminationStatus)：\(detail)"
+                NSLocalizedDescriptionKey: "\(displayName) 退出码 \(process.terminationStatus)：\(detail)"
             ])
         }
     }

@@ -1,12 +1,28 @@
+import ServiceManagement
 import SwiftUI
 import UserNotifications
 
 @main
 struct FindmenuApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var store = ConfigStore()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Settings { EmptyView() }
+        MenuBarExtra("Findmenu", systemImage: "contextualmenu.and.cursorarrow") {
+            Button("设置…") {
+                openWindow(id: "settings")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            Divider()
+            Button("退出 Findmenu") {
+                NSApp.terminate(nil)
+            }
+        }
+        Window("Findmenu 设置", id: "settings") {
+            SettingsView(store: store)
+        }
+        .defaultSize(width: 680, height: 460)
     }
 }
 
@@ -14,17 +30,13 @@ struct FindmenuApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
-        let manager = FileManager.default
-        guard !manager.fileExists(atPath: Config.file.path) else { return }
+        if !UserDefaults.standard.bool(forKey: "registeredLoginItem") {
+            try? SMAppService.mainApp.register()
+            UserDefaults.standard.set(true, forKey: "registeredLoginItem")
+        }
+        guard !FileManager.default.fileExists(atPath: Config.file.path) else { return }
         do {
-            try manager.createDirectory(at: Config.templates, withIntermediateDirectories: true)
-            for ext in ["docx", "xlsx", "pptx"] {
-                let destination = Config.templates.appending(path: "blank.\(ext)")
-                if !manager.fileExists(atPath: destination.path) {
-                    try manager.copyItem(at: Bundle.main.url(forResource: "blank", withExtension: ext)!, to: destination)
-                }
-            }
-            try manager.copyItem(at: Bundle.main.url(forResource: "default", withExtension: "json")!, to: Config.file)
+            try Config.installDefaults(overwrite: false)
         } catch {
             Task { await notify("初始化失败", error.localizedDescription) }
         }
