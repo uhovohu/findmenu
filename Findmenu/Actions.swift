@@ -1,0 +1,74 @@
+import Foundation
+
+struct ConfigError: LocalizedError {
+    var errorDescription: String? { "菜单或引用的材料不可用，请检查配置。" }
+}
+
+extension Config {
+    static let templates = directory.appending(path: "templates")
+}
+
+private func uniqueDestination(_ url: URL, write: (URL) throws -> Void) throws -> URL {
+    var destination = url
+    var number = 1
+    while true {
+        do {
+            try write(destination)
+            return destination
+        } catch CocoaError.fileWriteFileExists {
+            number += 1
+            let ext = url.pathExtension
+            let name = url.deletingPathExtension().lastPathComponent + " \(number)" + (ext.isEmpty ? "" : ".\(ext)")
+            destination = url.deletingLastPathComponent().appending(component: name)
+        }
+    }
+}
+
+extension Config.NewFile {
+    func create(in directory: URL) throws -> URL {
+        try uniqueDestination(directory.appending(component: "未命名.\(ext)")) { destination in
+            if let template {
+                try FileManager.default.copyItem(at: Config.templates.appending(component: template), to: destination)
+            } else {
+                try Data().write(to: destination, options: .withoutOverwriting)
+            }
+        }
+    }
+}
+
+func transfer(_ urls: [URL], to folder: URL, move: Bool) async throws {
+    for source in urls {
+        _ = try uniqueDestination(folder.appending(component: source.lastPathComponent)) { destination in
+            if move {
+                try FileManager.default.moveItem(at: source, to: destination)
+            } else {
+                try FileManager.default.copyItem(at: source, to: destination)
+            }
+        }
+    }
+}
+
+extension Config.Command {
+    func run(_ urls: [URL]) async throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-fc", command + " \"$@\"", "findmenu"] + urls.map(\.path)
+        // 从访达启动的程序 PATH 只有系统目录，补上常见的命令目录，命令可以只写名字
+        var environment = ProcessInfo.processInfo.environment
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        environment["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:" + (environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+        process.environment = environment
+        process.standardOutput = FileHandle.nullDevice
+        let errors = Pipe()
+        process.standardError = errors
+        try process.run()
+        let data = errors.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            let detail = String(decoding: data, as: UTF8.self)
+            throw NSError(domain: "Findmenu", code: Int(process.terminationStatus), userInfo: [
+                NSLocalizedDescriptionKey: "\(id) 退出码 \(process.terminationStatus)：\(detail)"
+            ])
+        }
+    }
+}

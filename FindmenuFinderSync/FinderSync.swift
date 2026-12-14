@@ -1,4 +1,5 @@
 import FinderSync
+import UniformTypeIdentifiers
 
 final class FinderSync: FIFinderSync {
     override init() {
@@ -6,33 +7,58 @@ final class FinderSync: FIFinderSync {
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
     }
 
-    private var testTitle: String {
-        let home = String(cString: getpwuid(getuid()).pointee.pw_dir)
-        let config = URL(fileURLWithPath: home).appending(path: "Library/Application Support/Findmenu/config.json")
-        guard let data = try? Data(contentsOf: config),
-              let settings = try? JSONDecoder().decode([String: String].self, from: data),
-              let title = settings["testTitle"] else { return "Findmenu 测试" }
-        return title
-    }
-
-    // 访达会复制扩展给的菜单，representedObject 传不过去，所以点击时再取路径，用 tag 区分空白处和选中项
     override func menu(for kind: FIMenuKind) -> NSMenu? {
-        guard kind == .contextualMenuForContainer || kind == .contextualMenuForItems else { return nil }
+        let controller = FIFinderSyncController.default()
+        let group: Request.Group
+        let urls: [URL]
+        switch kind {
+        case .contextualMenuForContainer:
+            guard let target = controller.targetedURL() else { return nil }
+            group = .container
+            urls = [target]
+        case .contextualMenuForItems:
+            guard let selection = controller.selectedItemURLs(), !selection.isEmpty else { return nil }
+            urls = selection
+            group = urls.allSatisfy(\.hasDirectoryPath) ? .folders : .items
+        default: return nil
+        }
+        guard let config = try? Config.read(), let entries = config.menus[group.rawValue] else { return nil }
         let menu = NSMenu()
-        let item = menu.addItem(withTitle: testTitle, action: #selector(runTest(_:)), keyEquivalent: "")
-        item.target = self
-        item.tag = kind == .contextualMenuForItems ? 1 : 0
-        return menu
+        for (index, entry) in entries.enumerated() where entry.enabled {
+            let action = entry.action
+            if action.type == .runCommand && config.command(for: action, urls: urls) == nil { continue }
+            let tag = index << 2 | Request.Group.allCases.firstIndex(of: group)!
+            if action.type == .newFile {
+                let submenu = NSMenu()
+                for (fileIndex, file) in config.newFiles.enumerated() {
+                    let child = submenu.addItem(withTitle: file.title ?? file.ext, action: #selector(run(_:)), keyEquivalent: "")
+                    child.target = self
+                    child.tag = (fileIndex + 1) << 16 | tag
+                }
+                menu.addItem(withTitle: entry.title, action: nil, keyEquivalent: "").submenu = submenu
+                continue
+            }
+            let item = menu.addItem(withTitle: entry.title, action: #selector(run(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = tag
+            switch action.type {
+            case .openApp: item.image = config.apps.first { $0.id == action.app }.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            case .goTo, .moveTo, .copyTo: item.image = NSWorkspace.shared.icon(for: .folder)
+            default: break
+            }
+            item.image?.size = NSSize(width: 16, height: 16)
+        }
+        return menu.items.isEmpty ? nil : menu
     }
 
-    @objc private func runTest(_ sender: NSMenuItem) {
+    @objc private func run(_ sender: NSMenuItem) {
         let controller = FIFinderSyncController.default()
-        let urls = sender.tag == 1 ? controller.selectedItemURLs() ?? [] : [controller.targetedURL()].compactMap { $0 }
+        let group = Request.Group.allCases[sender.tag & 3]
+        let urls = group == .container ? [controller.targetedURL()].compactMap { $0 } : controller.selectedItemURLs() ?? []
         guard !urls.isEmpty else { return }
-        var request = URLComponents()
-        request.scheme = "findmenu"
-        request.host = "test"
-        request.queryItems = urls.map { URLQueryItem(name: "path", value: $0.path) }
+        let file = sender.tag >> 16
+        let request = Request(group: group, index: (sender.tag & 0xffff) >> 2,
+                              fileIndex: file == 0 ? nil : file - 1, urls: urls)
         if let url = request.url { NSWorkspace.shared.open(url) }
     }
 }

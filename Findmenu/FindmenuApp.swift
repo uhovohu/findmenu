@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct FindmenuApp: App {
@@ -9,28 +10,94 @@ struct FindmenuApp: App {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "findmenu" && url.host == "test" {
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let paths = items.filter { $0.name == "path" }.compactMap(\.value)
-            let directory = URL.applicationSupportDirectory.appending(path: "Findmenu")
-            let log = directory.appending(path: "debug.log")
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                var line = try JSONSerialization.data(withJSONObject: ["action": "test", "paths": paths], options: .withoutEscapingSlashes)
-                line.append(0x0A)
-                if FileManager.default.fileExists(atPath: log.path) {
-                    let file = try FileHandle(forWritingTo: log)
-                    defer { try? file.close() }
-                    try file.seekToEnd()
-                    try file.write(contentsOf: line)
-                } else {
-                    try line.write(to: log)
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+        let manager = FileManager.default
+        guard !manager.fileExists(atPath: Config.file.path) else { return }
+        do {
+            try manager.createDirectory(at: Config.templates, withIntermediateDirectories: true)
+            for ext in ["docx", "xlsx", "pptx"] {
+                let destination = Config.templates.appending(path: "blank.\(ext)")
+                if !manager.fileExists(atPath: destination.path) {
+                    try manager.copyItem(at: Bundle.main.url(forResource: "blank", withExtension: ext)!, to: destination)
                 }
-            } catch {
-                NSLog("Findmenu: %@", error.localizedDescription)
+            }
+            try manager.copyItem(at: Bundle.main.url(forResource: "default", withExtension: "json")!, to: Config.file)
+        } catch {
+            Task { await notify("初始化失败", error.localizedDescription) }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for request in urls.compactMap(Request.parse) {
+            Task {
+                do {
+                    let config = try Config.read()
+                    guard let entries = config.menus[request.group.rawValue], entries.indices.contains(request.index),
+                          entries[request.index].enabled else { throw ConfigError() }
+                    try await perform(entries[request.index], request, config)
+                } catch {
+                    await notify("操作失败", error.localizedDescription)
+                }
             }
         }
+    }
+
+    private func perform(_ entry: Config.Item, _ request: Request, _ config: Config) async throws {
+        let action = entry.action
+        let urls = request.urls
+        let workspace = NSWorkspace.shared
+        switch action.type {
+        case .openApp:
+            guard let app = config.apps.first(where: { $0.id == action.app }) else { throw ConfigError() }
+            let application = URL(fileURLWithPath: app.path)
+            if app.withTarget {
+                try await workspace.open(urls, withApplicationAt: application, configuration: .init())
+            } else {
+                try await workspace.openApplication(at: application, configuration: .init())
+            }
+        case .newFile:
+            guard let index = request.fileIndex, config.newFiles.indices.contains(index) else { throw ConfigError() }
+            let directory = request.group == .container ? urls[0] : urls[0].deletingLastPathComponent()
+            let created = try config.newFiles[index].create(in: directory)
+            workspace.activateFileViewerSelecting([created])
+        case .goTo, .moveTo, .copyTo:
+            guard let folder = config.folders.first(where: { $0.id == action.folder }) else { throw ConfigError() }
+            let destination = URL(fileURLWithPath: folder.path, isDirectory: true)
+            if action.type == .goTo {
+                guard workspace.open(destination) else { throw CocoaError(.fileReadUnknown) }
+            } else {
+                try await transfer(urls, to: destination, move: action.type == .moveTo)
+            }
+        case .runCommand:
+            guard let command = config.command(for: action, urls: urls) else { throw ConfigError() }
+            if command.confirm {
+                let alert = NSAlert()
+                alert.messageText = "确定执行「\(entry.title)」？"
+                alert.informativeText = command.command
+                alert.addButton(withTitle: "执行")
+                alert.addButton(withTitle: "取消")
+                NSApp.activate(ignoringOtherApps: true)
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+            }
+            try await command.run(urls)
+            if command.notify { await notify(entry.title, "执行完成") }
+        }
+    }
+
+    private func notify(_ title: String, _ body: String) async {
+        let center = UNUserNotificationCenter.current()
+        guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
     }
 }

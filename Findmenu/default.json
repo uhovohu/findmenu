@@ -1,0 +1,23 @@
+{
+  "apps": [
+    { "id": "tabby", "path": "/Applications/Tabby.app", "withTarget": true }
+  ],
+  "folders": [],
+  "newFiles": [
+    { "ext": "txt", "title": "TXT (.txt)" }, { "ext": "md", "title": "MD (.md)" }, { "ext": "json", "title": "JSON (.json)" },
+    { "ext": "docx", "title": "Word (.docx)", "template": "blank.docx" },
+    { "ext": "xlsx", "title": "Excel (.xlsx)", "template": "blank.xlsx" },
+    { "ext": "pptx", "title": "PPT (.pptx)", "template": "blank.pptx" }
+  ],
+  "commands": [],
+  "menus": {
+    "container": [
+      { "title": "新建文件", "action": { "type": "newFile" }, "enabled": true },
+      { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true }
+    ],
+    "items": [],
+    "folders": [
+      { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true }
+    ]
+  }
+}

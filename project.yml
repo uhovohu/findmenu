@@ -10,7 +10,7 @@ targets:
   Findmenu:
     type: application
     platform: macOS
-    sources: [Findmenu]
+    sources: [Findmenu, Shared]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.uhovohu.findmenu
       CODE_SIGN_ENTITLEMENTS: Findmenu/Findmenu.entitlements
@@ -27,7 +27,7 @@ targets:
   FindmenuFinderSync:
     type: app-extension
     platform: macOS
-    sources: [FindmenuFinderSync]
+    sources: [FindmenuFinderSync, Shared]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.uhovohu.findmenu.FinderSync
       CODE_SIGN_ENTITLEMENTS: FindmenuFinderSync/FindmenuFinderSync.entitlements
