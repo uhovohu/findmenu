@@ -4,6 +4,19 @@ struct Config: Codable, Equatable {
     struct App: Codable, Equatable, Identifiable {
         var id, path: String
         var withTarget: Bool
+        var showIcon: Bool
+
+        init(id: String, path: String, withTarget: Bool, showIcon: Bool = true) {
+            self.id = id; self.path = path; self.withTarget = withTarget; self.showIcon = showIcon
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            path = try c.decode(String.self, forKey: .path)
+            withTarget = try c.decode(Bool.self, forKey: .withTarget)
+            showIcon = try c.decodeIfPresent(Bool.self, forKey: .showIcon) ?? true
+        }
     }
 
     struct Folder: Codable, Equatable, Identifiable {

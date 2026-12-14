@@ -49,7 +49,7 @@ final class FinderSync: FIFinderSync {
             item.target = self
             item.tag = tag
             switch action.type {
-            case .openApp: item.image = config.apps.first { $0.id == action.app }.flatMap { icon($0.path) }
+            case .openApp: item.image = config.apps.first { $0.id == action.app && $0.showIcon }.flatMap { icon($0.path) }
             case .goTo, .moveTo, .copyTo: item.image = icon(nil)
             default: break
             }

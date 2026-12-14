@@ -93,7 +93,7 @@ struct SettingsView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(minWidth: 640, minHeight: 520)
         .onAppear { store.reload() }
         .alert("恢复默认设置？", isPresented: $confirmingReset) {
             Button("恢复默认", role: .destructive) { store.resetToDefaults() }
@@ -104,6 +104,8 @@ struct SettingsView: View {
     }
 }
 
+let cardCornerRadius: CGFloat = 10
+
 private struct MaterialList<Content: View>: View {
     let title: String
     let isEmpty: Bool
@@ -113,6 +115,7 @@ private struct MaterialList<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline)
             VStack(spacing: 0) {
@@ -120,10 +123,11 @@ private struct MaterialList<Content: View>: View {
                     Text("无" + title)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.background)
                 } else {
                     content()
                         .listStyle(.inset)
+                        .scrollContentBackground(.hidden)
+                        .padding(5)
                 }
                 Divider()
                 HStack(spacing: 0) {
@@ -133,10 +137,11 @@ private struct MaterialList<Content: View>: View {
                         .disabled(!canRemove)
                     Spacer()
                 }
-                .background(.bar)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            .background(Color(nsColor: .controlBackgroundColor), in: shape)
+            .overlay(shape.strokeBorder(.separator))
         }
     }
 
@@ -163,6 +168,8 @@ private struct PathsPage: View {
                         label(NSWorkspace.shared.icon(forFile: app.path), app.displayName)
                         Spacer()
                         Toggle("带上选中项", isOn: $app.withTarget).toggleStyle(.checkbox)
+                        Toggle("显示图标", isOn: $app.showIcon).toggleStyle(.checkbox)
+                            .padding(.leading, 4)
                     }
                     .tag(app.id)
                 }

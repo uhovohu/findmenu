@@ -168,7 +168,8 @@ struct MenusPage: View {
     }
 
     private var treeView: some View {
-        ScrollView {
+        let shape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Request.Group.allCases, id: \.self) { group in
                     let rows = config.menuRows(for: group)
@@ -179,15 +180,16 @@ struct MenusPage: View {
                         }
                     }
                     if group != Request.Group.allCases.last {
-                        Divider().padding(.vertical, 4)
+                        Divider().padding(.horizontal, 8).padding(.vertical, 4)
                     }
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 2)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+        .scrollContentBackground(.hidden)
+        .padding(5)
+        .background(Color(nsColor: .controlBackgroundColor), in: shape)
+        .overlay(shape.strokeBorder(.separator))
     }
 
     private func groupHeader(for group: Request.Group, state: NSControl.StateValue) -> some View {
@@ -216,9 +218,13 @@ struct MenusPage: View {
                 .lineLimit(1)
             Spacer()
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(isActive ? Color.accentColor.opacity(0.1) : Color.clear)
+        .background(
+            RoundedRectangle(cornerRadius: cardCornerRadius - 4, style: .continuous)
+                .fill(isActive ? Color.accentColor.opacity(0.14) : Color.clear)
+        )
+        .padding(.horizontal, 4)
         .contentShape(Rectangle())
         .onTapGesture {
             activeGroup = group
@@ -387,8 +393,7 @@ private struct MenuPreview: View {
                             Text("无启用的菜单项")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 3)
                         } else {
                             ForEach(enabledItems.indices, id: \.self) { index in
                                 let item = enabledItems[index]
@@ -411,7 +416,6 @@ private struct MenuPreview: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                .padding(.horizontal, 10)
                                 .padding(.vertical, 3)
                             }
                         }
@@ -423,14 +427,12 @@ private struct MenuPreview: View {
                                 Text("无新建文件")
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
+                                    .padding(.vertical, 3)
                             } else {
                                 ForEach(config.newFiles.indices, id: \.self) { index in
                                     Text(config.newFiles[index].displayName)
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 10)
                                         .padding(.vertical, 3)
                                 }
                             }
@@ -438,27 +440,29 @@ private struct MenuPreview: View {
                         .padding(.leading, 16)
                     }
                 }
-                .padding(2)
+                .padding(6)
             }
+            .scrollContentBackground(.hidden)
         }
     }
 
     private func menuCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        let shape = RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 1) {
             content()
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.separator))
+        .background(Color(nsColor: .controlBackgroundColor), in: shape)
+        .overlay(shape.strokeBorder(.separator))
         .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
     }
 
     private func icon(for action: Config.Action) -> NSImage? {
         switch action.type {
         case .openApp:
-            return config.apps.first { $0.id == action.app }.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            return config.apps.first { $0.id == action.app && $0.showIcon }.map { NSWorkspace.shared.icon(forFile: $0.path) }
         case .goTo, .moveTo, .copyTo:
             return NSWorkspace.shared.icon(for: .folder)
         default:
