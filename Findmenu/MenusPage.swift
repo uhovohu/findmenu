@@ -32,64 +32,46 @@ extension Request.Group {
     }
 }
 
-struct MenuRow: Identifiable, Equatable {
+struct MenuRow: Identifiable {
     let group: Request.Group
     let itemIndex: Int?
-    let title: String
-    let enabled: Bool
-    let action: Config.Action
-    let sourceLabel: String
+    let item: Config.Item
 
     var id: String {
+        let action = item.action
         let ref = action.app ?? action.folder ?? action.command ?? ""
         return "\(group.rawValue):\(action.type.rawValue):\(ref)"
     }
 }
 
-enum TriState: Equatable {
-    case off, mixed, on
-}
-
 extension Config {
-    func candidates(for group: Request.Group) -> [(title: String, action: Action)] {
-        var result: [(String, Action)] = []
-        switch group {
-        case .container:
-            for app in apps {
-                result.append(("用 \(app.displayName) 打开", Action(type: .openApp, app: app.id)))
+    func candidates(for group: Request.Group) -> [Item] {
+        var result: [Item] = []
+        func add(_ title: String, _ action: Action) {
+            result.append(Item(title: title, enabled: false, action: action))
+        }
+        func addCommands() {
+            for command in commands { add(command.displayName, Action(type: .runCommand, command: command.id)) }
+        }
+        for app in apps {
+            add("用 \(app.displayName) 打开", Action(type: .openApp, app: app.id))
+        }
+        if group == .items { addCommands() }
+        for folder in folders {
+            let name = folder.displayName
+            if group != .items { add("前往 \(name)", Action(type: .goTo, folder: folder.id)) }
+            if group != .container {
+                add("移动到 \(name)", Action(type: .moveTo, folder: folder.id))
+                add("复制到 \(name)", Action(type: .copyTo, folder: folder.id))
             }
-            for folder in folders {
-                result.append(("前往 \(folder.displayName)", Action(type: .goTo, folder: folder.id)))
-            }
-            result.append(("新建文件", Action(type: .newFile)))
-            result.append(("粘贴", Action(type: .paste)))
-        case .items:
-            for app in apps {
-                result.append(("用 \(app.displayName) 打开", Action(type: .openApp, app: app.id)))
-            }
-            for cmd in commands {
-                result.append((cmd.displayName, Action(type: .runCommand, command: cmd.id)))
-            }
-            for folder in folders {
-                result.append(("移动到 \(folder.displayName)", Action(type: .moveTo, folder: folder.id)))
-                result.append(("复制到 \(folder.displayName)", Action(type: .copyTo, folder: folder.id)))
-            }
-            result.append(("AirDrop", Action(type: .airDrop)))
-            result.append(("剪切", Action(type: .cut)))
-        case .folders:
-            for app in apps {
-                result.append(("用 \(app.displayName) 打开", Action(type: .openApp, app: app.id)))
-            }
-            for folder in folders {
-                result.append(("前往 \(folder.displayName)", Action(type: .goTo, folder: folder.id)))
-                result.append(("移动到 \(folder.displayName)", Action(type: .moveTo, folder: folder.id)))
-                result.append(("复制到 \(folder.displayName)", Action(type: .copyTo, folder: folder.id)))
-            }
-            for cmd in commands {
-                result.append((cmd.displayName, Action(type: .runCommand, command: cmd.id)))
-            }
-            result.append(("AirDrop", Action(type: .airDrop)))
-            result.append(("剪切", Action(type: .cut)))
+        }
+        if group == .folders { addCommands() }
+        if group == .container {
+            add("新建文件", Action(type: .newFile))
+            add("粘贴", Action(type: .paste))
+        } else {
+            add("AirDrop", Action(type: .airDrop))
+            add("剪切", Action(type: .cut))
         }
         return result
     }
@@ -114,70 +96,44 @@ extension Config {
 
     func menuRows(for group: Request.Group) -> [MenuRow] {
         let existing = menus[group.rawValue] ?? []
-        var rows = existing.enumerated().map { index, item in
-            MenuRow(
-                group: group,
-                itemIndex: index,
-                title: item.title,
-                enabled: item.enabled,
-                action: item.action,
-                sourceLabel: sourceLabel(for: item.action)
-            )
+        let actions = Set(existing.map(\.action))
+        let missing = candidates(for: group).filter { !actions.contains($0.action) }
+        return (existing + missing).enumerated().map { index, item in
+            MenuRow(group: group, itemIndex: index < existing.count ? index : nil, item: item)
         }
-        for candidate in candidates(for: group) where !existing.contains(where: { $0.action == candidate.action }) {
-            rows.append(MenuRow(
-                group: group,
-                itemIndex: nil,
-                title: candidate.title,
-                enabled: false,
-                action: candidate.action,
-                sourceLabel: sourceLabel(for: candidate.action)
-            ))
-        }
-        return rows
     }
 
-    func groupState(for group: Request.Group) -> TriState {
-        let rows = menuRows(for: group)
-        let enabledCount = rows.filter(\.enabled).count
-        if enabledCount == 0 { return .off }
-        if enabledCount == rows.count { return .on }
-        return .mixed
+    static func groupState(_ rows: [MenuRow]) -> NSControl.StateValue {
+        guard rows.contains(where: { $0.item.enabled }) else { return .off }
+        return rows.allSatisfy { $0.item.enabled } ? .on : .mixed
     }
 
     mutating func setGroupEnabled(_ enabled: Bool, for group: Request.Group) {
-        var items = menus[group.rawValue] ?? []
-        for index in items.indices {
-            items[index].enabled = enabled
+        menus[group.rawValue] = menuRows(for: group).compactMap { row in
+            guard enabled || row.itemIndex != nil else { return nil }
+            var item = row.item
+            item.enabled = enabled
+            return item
         }
-        if enabled {
-            for candidate in candidates(for: group) where !items.contains(where: { $0.action == candidate.action }) {
-                items.append(Item(title: candidate.title, enabled: true, action: candidate.action))
-            }
-        }
-        menus[group.rawValue] = items
     }
 
-    mutating func setRowEnabled(_ enabled: Bool, row: MenuRow) {
+    mutating func update(_ row: MenuRow, change: (inout Item) -> Void) {
         var items = menus[row.group.rawValue] ?? []
-        if let index = row.itemIndex, items.indices.contains(index) {
-            items[index].enabled = enabled
-        } else if enabled {
-            items.append(Item(title: row.title, enabled: true, action: row.action))
+        if let index = row.itemIndex, items.indices.contains(index), items[index].action == row.item.action {
+            change(&items[index])
+        } else if let index = items.firstIndex(where: { $0.action == row.item.action }) {
+            change(&items[index])
+        } else {
+            var item = row.item
+            change(&item)
+            items.append(item)
         }
         menus[row.group.rawValue] = items
     }
 
     mutating func renameRow(_ row: MenuRow, to newTitle: String) {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        var items = menus[row.group.rawValue] ?? []
-        if let index = row.itemIndex, items.indices.contains(index) {
-            items[index].title = trimmed
-        } else {
-            items.append(Item(title: trimmed, enabled: false, action: row.action))
-        }
-        menus[row.group.rawValue] = items
+        if !trimmed.isEmpty { update(row) { $0.title = trimmed } }
     }
 
     mutating func moveMenuItem(in group: Request.Group, from source: Int, to destination: Int) {
@@ -193,22 +149,12 @@ extension Config {
 
 struct MenusPage: View {
     @Binding var config: Config
-    @State private var expanded: Set<Request.Group>
-    @State private var activeGroup: Request.Group
+    @State private var expanded = Set(Request.Group.allCases)
+    @State private var activeGroup = Request.Group.container
     @State private var editingRowID: String?
     @State private var editingTitle = ""
     @State private var draggingRow: MenuRow?
     @FocusState private var focusedRowID: String?
-
-    init(
-        config: Binding<Config>,
-        initialExpanded: Set<Request.Group> = Set(Request.Group.allCases),
-        initialGroup: Request.Group = .container
-    ) {
-        _config = config
-        _expanded = State(initialValue: initialExpanded)
-        _activeGroup = State(initialValue: initialGroup)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -225,9 +171,10 @@ struct MenusPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Request.Group.allCases, id: \.self) { group in
-                    groupHeader(for: group)
+                    let rows = config.menuRows(for: group)
+                    groupHeader(for: group, state: Config.groupState(rows))
                     if expanded.contains(group) {
-                        ForEach(config.menuRows(for: group)) { row in
+                        ForEach(rows) { row in
                             itemRow(row)
                         }
                     }
@@ -243,7 +190,7 @@ struct MenusPage: View {
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
     }
 
-    private func groupHeader(for group: Request.Group) -> some View {
+    private func groupHeader(for group: Request.Group, state: NSControl.StateValue) -> some View {
         let isExpanded = expanded.contains(group)
         let isActive = activeGroup == group
         return HStack(spacing: 6) {
@@ -259,7 +206,7 @@ struct MenusPage: View {
             }
             .buttonStyle(.plain)
 
-            TriStateCheckbox(state: config.groupState(for: group)) { checked in
+            TriStateCheckbox(state: state) { checked in
                 activeGroup = group
                 config.setGroupEnabled(checked, for: group)
             }
@@ -282,10 +229,10 @@ struct MenusPage: View {
     private func itemRow(_ row: MenuRow) -> some View {
         let content = HStack(spacing: 6) {
             Toggle("", isOn: Binding(
-                get: { row.enabled },
+                get: { row.item.enabled },
                 set: { checked in
                     activeGroup = row.group
-                    config.setRowEnabled(checked, row: row)
+                    config.update(row) { $0.enabled = checked }
                 }
             ))
             .toggleStyle(.checkbox)
@@ -304,12 +251,12 @@ struct MenusPage: View {
                         }
                     }
             } else {
-                Text(row.title)
-                    .foregroundStyle(row.enabled ? .primary : .secondary)
+                Text(row.item.title)
+                    .foregroundStyle(row.item.enabled ? .primary : .secondary)
                     .lineLimit(1)
                     .onTapGesture(count: 2) {
                         activeGroup = row.group
-                        editingTitle = row.title
+                        editingTitle = row.item.title
                         editingRowID = row.id
                         focusedRowID = row.id
                     }
@@ -317,7 +264,7 @@ struct MenusPage: View {
 
             Spacer(minLength: 8)
 
-            Text(row.sourceLabel)
+            Text(config.sourceLabel(for: row.item.action))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -349,8 +296,7 @@ struct MenusPage: View {
 
     private func commitRename(_ row: MenuRow) {
         config.renameRow(row, to: editingTitle)
-        editingRowID = nil
-        focusedRowID = nil
+        cancelRename()
     }
 
     private func cancelRename() {
@@ -367,10 +313,10 @@ private struct MenuRowDropDelegate: DropDelegate {
     func dropEntered(info: DropInfo) {
         guard let dragging,
               dragging.group == target.group,
-              dragging.action != target.action,
+              dragging.item.action != target.item.action,
               let items = config.menus[target.group.rawValue],
-              let fromIndex = items.firstIndex(where: { $0.action == dragging.action }),
-              let toIndex = items.firstIndex(where: { $0.action == target.action }) else { return }
+              let fromIndex = items.firstIndex(where: { $0.action == dragging.item.action }),
+              let toIndex = items.firstIndex(where: { $0.action == target.item.action }) else { return }
         config.moveMenuItem(in: target.group, from: fromIndex, to: toIndex)
     }
 
@@ -388,7 +334,7 @@ private struct MenuRowDropDelegate: DropDelegate {
 }
 
 private struct TriStateCheckbox: NSViewRepresentable {
-    let state: TriState
+    let state: NSControl.StateValue
     let onToggle: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onToggle: onToggle) }
@@ -403,16 +349,12 @@ private struct TriStateCheckbox: NSViewRepresentable {
         context.coordinator.onToggle = onToggle
         context.coordinator.currentState = state
         button.allowsMixedState = (state == .mixed)
-        switch state {
-        case .off: button.state = .off
-        case .mixed: button.state = .mixed
-        case .on: button.state = .on
-        }
+        button.state = state
     }
 
     final class Coordinator: NSObject {
         var onToggle: (Bool) -> Void
-        var currentState: TriState = .off
+        var currentState: NSControl.StateValue = .off
 
         init(onToggle: @escaping (Bool) -> Void) {
             self.onToggle = onToggle
@@ -428,19 +370,10 @@ private struct MenuPreview: View {
     let config: Config
     let group: Request.Group
 
-    private var enabledItems: [Config.Item] {
-        (config.menus[group.rawValue] ?? []).filter(\.enabled)
-    }
-
-    private var hasAnyIcon: Bool {
-        enabledItems.contains { icon(for: $0.action) != nil }
-    }
-
-    private var hasNewFile: Bool {
-        enabledItems.contains { $0.action.type == .newFile }
-    }
-
     var body: some View {
+        let enabledItems = (config.menus[group.rawValue] ?? []).filter(\.enabled)
+        let icons = enabledItems.map { icon(for: $0.action) }
+        let hasAnyIcon = icons.contains { $0 != nil }
         VStack(alignment: .leading, spacing: 8) {
             Text("预览 · \(group.displayName)")
                 .font(.caption)
@@ -457,10 +390,11 @@ private struct MenuPreview: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                         } else {
-                            ForEach(Array(enabledItems.enumerated()), id: \.offset) { _, item in
+                            ForEach(enabledItems.indices, id: \.self) { index in
+                                let item = enabledItems[index]
                                 HStack(spacing: 6) {
                                     if hasAnyIcon {
-                                        if let img = icon(for: item.action) {
+                                        if let img = icons[index] {
                                             Image(nsImage: img)
                                                 .resizable()
                                                 .frame(width: 16, height: 16)
@@ -483,7 +417,7 @@ private struct MenuPreview: View {
                         }
                     }
 
-                    if hasNewFile {
+                    if enabledItems.contains(where: { $0.action.type == .newFile }) {
                         menuCard {
                             if config.newFiles.isEmpty {
                                 Text("无新建文件")
@@ -492,8 +426,8 @@ private struct MenuPreview: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
                             } else {
-                                ForEach(Array(config.newFiles.enumerated()), id: \.offset) { _, file in
-                                    Text(file.displayName)
+                                ForEach(config.newFiles.indices, id: \.self) { index in
+                                    Text(config.newFiles[index].displayName)
                                         .lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.horizontal, 10)

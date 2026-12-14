@@ -40,7 +40,7 @@ struct Config: Codable, Equatable {
         var action: Action
     }
 
-    struct Action: Codable, Equatable {
+    struct Action: Codable, Hashable {
         enum Kind: String, Codable {
             case openApp, goTo, newFile, runCommand, moveTo, copyTo, airDrop, cut, paste
         }

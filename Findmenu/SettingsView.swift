@@ -8,29 +8,23 @@ enum SettingsPage: String, Hashable {
 
 @MainActor
 final class ConfigStore: ObservableObject {
-    @Published var config: Config {
+    @Published var config = Config(apps: [], folders: [], newFiles: [], commands: [], menus: [:]) {
         didSet {
-            if !suppressSave { try? config.write(to: fileURL) }
+            if canSave { try? config.write(to: fileURL) }
         }
     }
-
     private let fileURL: URL
-    private var suppressSave = false
+    private var canSave = false
 
-    init(fileURL: URL = Config.file, initial: Config? = nil) {
+    init(fileURL: URL = Config.file) {
         self.fileURL = fileURL
-        self.suppressSave = true
-        self.config = initial
-            ?? (try? Config.read(from: fileURL))
-            ?? Config(apps: [], folders: [], newFiles: [], commands: [], menus: [:])
-        self.suppressSave = false
     }
 
     func reload() {
+        canSave = false
         guard let loaded = try? Config.read(from: fileURL) else { return }
-        suppressSave = true
         config = loaded
-        suppressSave = false
+        canSave = true
     }
 
     func resetToDefaults() {
@@ -40,14 +34,14 @@ final class ConfigStore: ObservableObject {
 }
 
 struct SettingsView: View {
-    @ObservedObject var store: ConfigStore
+    @StateObject private var store: ConfigStore
     @Environment(\.dismiss) private var dismiss
     @State private var page: SettingsPage
     @State private var confirmingReset = false
     private let previewSelectFirst: Bool
 
-    init(store: ConfigStore, initialPage: SettingsPage = .apps, previewSelectFirst: Bool = false) {
-        self.store = store
+    init(store: ConfigStore? = nil, initialPage: SettingsPage = .apps, previewSelectFirst: Bool = false) {
+        _store = StateObject(wrappedValue: store ?? ConfigStore())
         _page = State(initialValue: initialPage)
         self.previewSelectFirst = previewSelectFirst
     }
@@ -76,8 +70,8 @@ struct SettingsView: View {
 
                 Group {
                     switch page {
-                    case .apps: AppsPage(config: $store.config)
-                    case .folders: FoldersPage(config: $store.config)
+                    case .apps: PathsPage(config: $store.config, apps: true)
+                    case .folders: PathsPage(config: $store.config, apps: false)
                     case .newFiles: NewFilesPage(config: $store.config, initialSelection: previewSelectFirst ? 0 : nil)
                     case .commands: CommandsPage(config: $store.config, initialSelection: previewSelectFirst ? store.config.commands.first?.id : nil)
                     case .menus: MenusPage(config: $store.config)
@@ -112,7 +106,6 @@ struct SettingsView: View {
 
 private struct MaterialList<Content: View>: View {
     let title: String
-    let emptyText: String
     let isEmpty: Bool
     let canRemove: Bool
     let onAdd: () -> Void
@@ -124,7 +117,7 @@ private struct MaterialList<Content: View>: View {
             Text(title).font(.headline)
             VStack(spacing: 0) {
                 if isEmpty {
-                    Text(emptyText)
+                    Text("无" + title)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.background)
@@ -134,20 +127,10 @@ private struct MaterialList<Content: View>: View {
                 }
                 Divider()
                 HStack(spacing: 0) {
-                    Button(action: onAdd) {
-                        Image(systemName: "plus")
-                            .frame(width: 26, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
+                    listButton("plus", action: onAdd)
                     Divider().frame(height: 14)
-                    Button(action: onRemove) {
-                        Image(systemName: "minus")
-                            .frame(width: 26, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(!canRemove)
+                    listButton("minus", action: onRemove)
+                        .disabled(!canRemove)
                     Spacer()
                 }
                 .background(.bar)
@@ -156,104 +139,83 @@ private struct MaterialList<Content: View>: View {
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
         }
     }
+
+    private func listButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 26, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+    }
 }
 
-private struct AppsPage: View {
+private struct PathsPage: View {
     @Binding var config: Config
+    let apps: Bool
     @State private var selection: String?
 
     var body: some View {
-        MaterialList(
-            title: "程序",
-            emptyText: "无程序",
-            isEmpty: config.apps.isEmpty,
-            canRemove: selection != nil,
-            onAdd: addApp,
-            onRemove: removeSelected
-        ) {
-            List($config.apps, selection: $selection) { $app in
-                HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
-                        .resizable()
-                        .frame(width: 20, height: 20)
-                    Text(app.displayName)
-                        .lineLimit(1)
-                    Spacer()
-                    Toggle("带上选中项", isOn: $app.withTarget)
-                        .toggleStyle(.checkbox)
+        MaterialList(title: apps ? "程序" : "文件夹",
+                     isEmpty: apps ? config.apps.isEmpty : config.folders.isEmpty,
+                     canRemove: selection != nil, onAdd: add, onRemove: remove) {
+            if apps {
+                List($config.apps, selection: $selection) { $app in
+                    HStack(spacing: 8) {
+                        label(NSWorkspace.shared.icon(forFile: app.path), app.displayName)
+                        Spacer()
+                        Toggle("带上选中项", isOn: $app.withTarget).toggleStyle(.checkbox)
+                    }
+                    .tag(app.id)
                 }
-                .tag(app.id)
+            } else {
+                List(config.folders, selection: $selection) { folder in
+                    HStack(spacing: 8) {
+                        label(NSWorkspace.shared.icon(for: .folder), folder.displayName)
+                        Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    .tag(folder.id)
+                }
             }
         }
     }
 
-    private func addApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "添加"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let app = Config.App(id: UUID().uuidString, path: url.path, withTarget: true)
-        config.apps.append(app)
-        selection = app.id
+    @ViewBuilder private func label(_ icon: NSImage, _ name: String) -> some View {
+        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+        Text(name).lineLimit(1)
     }
 
-    private func removeSelected() {
+    private func add() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = apps
+        panel.canChooseDirectories = !apps
+        if apps {
+            panel.allowedContentTypes = [.application]
+            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        }
+        panel.prompt = "添加"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let id = UUID().uuidString
+        if apps { config.apps.append(.init(id: id, path: url.path, withTarget: true)) }
+        else { config.folders.append(.init(id: id, path: url.path)) }
+        selection = id
+    }
+
+    private func remove() {
         guard let id = selection else { return }
-        config.removeApp(id: id)
+        if apps { config.removeApp(id: id) } else { config.removeFolder(id: id) }
         selection = nil
     }
 }
 
-private struct FoldersPage: View {
-    @Binding var config: Config
-    @State private var selection: String?
-
-    var body: some View {
-        MaterialList(
-            title: "文件夹",
-            emptyText: "无文件夹",
-            isEmpty: config.folders.isEmpty,
-            canRemove: selection != nil,
-            onAdd: addFolder,
-            onRemove: removeSelected
-        ) {
-            List(config.folders, selection: $selection) { folder in
-                HStack(spacing: 8) {
-                    Image(nsImage: NSWorkspace.shared.icon(for: .folder))
-                        .resizable()
-                        .frame(width: 20, height: 20)
-                    Text(folder.displayName)
-                        .lineLimit(1)
-                    Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .tag(folder.id)
-            }
-        }
+private extension Binding where Value == String? {
+    var text: Binding<String> {
+        Binding<String>(get: { wrappedValue ?? "" }, set: { wrappedValue = $0.isEmpty ? nil : $0 })
     }
+}
 
-    private func addFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "添加"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let folder = Config.Folder(id: UUID().uuidString, path: url.path)
-        config.folders.append(folder)
-        selection = folder.id
-    }
-
-    private func removeSelected() {
-        guard let id = selection else { return }
-        config.removeFolder(id: id)
-        selection = nil
+private extension String {
+    var cleanedExtension: String {
+        trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 }
 
@@ -270,13 +232,13 @@ private struct NewFilesPage: View {
         VStack(alignment: .leading, spacing: 14) {
             MaterialList(
                 title: "新建文件",
-                emptyText: "无新建文件",
                 isEmpty: config.newFiles.isEmpty,
                 canRemove: validIndex != nil,
                 onAdd: addNewFile,
                 onRemove: removeSelected
             ) {
-                List(Array(config.newFiles.enumerated()), id: \.offset, selection: $selection) { index, file in
+                List(config.newFiles.indices, id: \.self, selection: $selection) { index in
+                    let file = config.newFiles[index]
                     HStack(spacing: 8) {
                         Text(file.displayName)
                             .lineLimit(1)
@@ -295,7 +257,7 @@ private struct NewFilesPage: View {
 
             if let index = validIndex {
                 Form {
-                    TextField("名称", text: titleBinding(at: index), prompt: Text(config.newFiles[index].ext.isEmpty ? "默认使用扩展名" : config.newFiles[index].ext))
+                    TextField("名称", text: $config.newFiles[index].title.text, prompt: Text(config.newFiles[index].ext.isEmpty ? "默认使用扩展名" : config.newFiles[index].ext))
                     TextField("扩展名", text: extBinding(at: index), prompt: Text("例如 txt"))
                     LabeledContent("模板") {
                         HStack {
@@ -320,17 +282,10 @@ private struct NewFilesPage: View {
         return selection
     }
 
-    private func titleBinding(at index: Int) -> Binding<String> {
-        Binding(
-            get: { config.newFiles[index].title ?? "" },
-            set: { config.newFiles[index].title = $0.isEmpty ? nil : $0 }
-        )
-    }
-
     private func extBinding(at index: Int) -> Binding<String> {
         Binding(
             get: { config.newFiles[index].ext },
-            set: { config.newFiles[index].ext = $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+            set: { config.newFiles[index].ext = $0.cleanedExtension }
         )
     }
 
@@ -347,9 +302,6 @@ private struct NewFilesPage: View {
 
     private func chooseTemplate(at index: Int) {
         let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
         panel.prompt = "选择"
         guard panel.runModal() == .OK, let source = panel.url else { return }
         let templatesDir = Config.templates.standardizedFileURL
@@ -384,7 +336,6 @@ private struct CommandsPage: View {
         VStack(alignment: .leading, spacing: 14) {
             MaterialList(
                 title: "命令",
-                emptyText: "无命令",
                 isEmpty: config.commands.isEmpty,
                 canRemove: selectedIndex != nil,
                 onAdd: addCommand,
@@ -405,16 +356,16 @@ private struct CommandsPage: View {
 
             if let index = selectedIndex {
                 Form {
-                    TextField("名称", text: nameBinding(at: index), prompt: Text("命令名称"))
+                    TextField("名称", text: $config.commands[index].name.text, prompt: Text("命令名称"))
                     TextField("命令", text: $config.commands[index].command, prompt: Text("要执行的命令"))
-                    TextField("限定扩展名", text: $extensionsText, prompt: Text("逗号分隔，留空不限"))
-                        .onChange(of: extensionsText) { text in
-                            guard let idx = selectedIndex else { return }
-                            config.commands[idx].extensions = text
-                                .split { $0 == "," || $0 == "，" }
-                                .map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
-                                .filter { !$0.isEmpty }
+                    TextField("限定扩展名", text: Binding(
+                        get: { extensionsText },
+                        set: { text in
+                            extensionsText = text
+                            let parts = text.split { $0 == "," || $0 == "，" }
+                            config.commands[index].extensions = parts.map { String($0).cleanedExtension }.filter { !$0.isEmpty }
                         }
+                    ), prompt: Text("逗号分隔，留空不限"))
                     LabeledContent("") {
                         HStack(spacing: 16) {
                             Toggle("运行前先问一句", isOn: $config.commands[index].confirm)
@@ -434,13 +385,6 @@ private struct CommandsPage: View {
     private var selectedIndex: Int? {
         guard let selection else { return nil }
         return config.commands.firstIndex { $0.id == selection }
-    }
-
-    private func nameBinding(at index: Int) -> Binding<String> {
-        Binding(
-            get: { config.commands[index].name ?? "" },
-            set: { config.commands[index].name = $0.isEmpty ? nil : $0 }
-        )
     }
 
     private func addCommand() {

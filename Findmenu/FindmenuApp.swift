@@ -5,7 +5,6 @@ import UserNotifications
 @main
 struct FindmenuApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var store = ConfigStore()
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
@@ -20,7 +19,7 @@ struct FindmenuApp: App {
             }
         }
         Window("Findmenu 设置", id: "settings") {
-            SettingsView(store: store)
+            SettingsView()
         }
         .defaultSize(width: 720, height: 480)
     }

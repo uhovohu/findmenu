@@ -17,9 +17,8 @@ extension Config {
                 try manager.copyItem(at: source, to: destination)
             }
         }
-        if overwrite || !manager.fileExists(atPath: file.path),
-           let source = Bundle.main.url(forResource: "default", withExtension: "json") {
-            try Data(contentsOf: source).write(to: file, options: .atomic)
+        if let source = Bundle.main.url(forResource: "default", withExtension: "json") {
+            try Data(contentsOf: source).write(to: file, options: overwrite ? .atomic : .withoutOverwriting)
         }
     }
 }
