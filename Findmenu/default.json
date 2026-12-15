@@ -1,6 +1,6 @@
 {
   "apps": [
-    { "id": "tabby", "path": "/Applications/Tabby.app", "withTarget": true }
+    { "id": "terminal", "path": "/System/Applications/Utilities/Terminal.app", "withTarget": true }
   ],
   "folders": [],
   "newFiles": [
@@ -13,7 +13,7 @@
   "menus": {
     "container": [
       { "title": "新建文件", "action": { "type": "newFile" }, "enabled": true },
-      { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true }
+      { "title": "终端", "action": { "type": "openApp", "app": "terminal" }, "enabled": true }
     ],
     "items": [
       { "title": "剪切", "action": { "type": "cut" }, "enabled": true },
@@ -21,7 +21,7 @@
     ],
     "folders": [
       { "title": "剪切", "action": { "type": "cut" }, "enabled": true },
-      { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true },
+      { "title": "终端", "action": { "type": "openApp", "app": "terminal" }, "enabled": true },
       { "title": "AirDrop", "action": { "type": "airDrop" }, "enabled": true }
     ]
   }

@@ -49,8 +49,8 @@ enum MenuBarIcon: String, CaseIterable {
     private static let barsImage = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
         for (index, alpha) in [0.5, 1, 0.5].enumerated() {
             NSColor.black.withAlphaComponent(alpha).setFill()
-            let bar = NSRect(x: 2, y: 3.5 + CGFloat(index) * 4, width: 14, height: 3)
-            NSBezierPath(roundedRect: bar, xRadius: 0.9, yRadius: 0.9).fill()
+            let bar = NSRect(x: 1, y: 3 + CGFloat(index) * 4.5, width: 16, height: 3.5)
+            NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
         }
         return true
     }
