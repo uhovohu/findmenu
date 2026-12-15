@@ -37,16 +37,17 @@ enum SettingsPage: String, CaseIterable {
     }
 
     /// 各图标在画布上的缩放与左下角相对画布中心的偏移（基于 20 号常规符号量出）。
-    /// 圆形和竖长的图标高 24，方形的高约 21.8；「新建文件」以文件本体为准对齐，加号挂在左下。
+    /// 「通用」的齿轮与系统默认的工具栏符号一样大（约 20.6 点），其余按同一比例：圆形和竖长的同高，方形的略矮；
+    /// 「新建文件」以文件本体为准对齐，加号挂在左下。
     private var toolbarPlacement: (scale: CGFloat, dx: CGFloat, dy: CGFloat) {
         switch self {
-        case .general: return (1.2, -14.1, -14.1)
-        case .apps: return (1.2706, -14.61, -13.02)
-        case .folders: return (1.2809, -17.45, -13.13)
-        case .newFiles: return (1.1294, -15.53, -17.37)
-        case .commands: return (1.2824, -17.95, -13.14)
-        case .fileActions: return (1.0105, -12.63, -13.77)
-        case .menus: return (1.2632, -14.21, -14.21)
+        case .general: return (1.0286, -12.09, -12.09)
+        case .apps: return (1.0891, -12.52, -11.16)
+        case .folders: return (1.0979, -14.96, -11.25)
+        case .newFiles: return (0.9681, -13.31, -14.89)
+        case .commands: return (1.0992, -15.39, -11.26)
+        case .fileActions: return (0.8661, -10.83, -11.80)
+        case .menus: return (1.0827, -12.18, -12.18)
         }
     }
 
