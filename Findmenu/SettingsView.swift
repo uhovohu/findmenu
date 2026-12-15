@@ -12,11 +12,13 @@ enum PrefKey {
 }
 
 enum MenuBarIcon: String, CaseIterable, Identifiable {
+    case bars = "findmenu.bars"
     case contextMenu = "ellipsis.circle"
     case list = "list.bullet"
 
     init?(rawValue: String) {
         switch rawValue {
+        case Self.bars.rawValue: self = .bars
         case Self.contextMenu.rawValue, "cursorarrow.rays", "contextualmenu.and.cursorarrow": self = .contextMenu
         case Self.list.rawValue: self = .list
         default: return nil
@@ -26,6 +28,7 @@ enum MenuBarIcon: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .bars: return "Findmenu"
         case .contextMenu: return "右键菜单"
         case .list: return "列表"
         }
@@ -37,7 +40,29 @@ enum MenuBarIcon: String, CaseIterable, Identifiable {
     }
 
     static func read(from defaults: UserDefaults) -> MenuBarIcon {
-        defaults.string(forKey: PrefKey.menuBarIcon).flatMap(MenuBarIcon.init(rawValue:)) ?? .contextMenu
+        defaults.string(forKey: PrefKey.menuBarIcon).flatMap(MenuBarIcon.init(rawValue:)) ?? .bars
+    }
+
+    func image(symbolConfiguration: NSImage.SymbolConfiguration? = nil) -> NSImage? {
+        let image: NSImage?
+        if self == .bars {
+            image = Self.barsImage
+        } else {
+            let symbol = NSImage(systemSymbolName: rawValue, accessibilityDescription: title)
+            image = symbolConfiguration.flatMap { symbol?.withSymbolConfiguration($0) } ?? symbol
+        }
+        image?.isTemplate = true
+        return image
+    }
+
+    /// 应用图标里的三条横杠：中间一条实心，上下两条半透明。
+    private static let barsImage = NSImage(size: NSSize(width: 14, height: 11), flipped: false) { _ in
+        for (index, alpha) in [0.5, 1, 0.5].enumerated() {
+            NSColor.black.withAlphaComponent(alpha).setFill()
+            let bar = NSRect(x: 0, y: CGFloat(index) * 4, width: 14, height: 3)
+            NSBezierPath(roundedRect: bar, xRadius: 0.9, yRadius: 0.9).fill()
+        }
+        return true
     }
 }
 
@@ -225,10 +250,7 @@ private struct MenuBarIconPicker: NSViewRepresentable {
         let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
         for icon in MenuBarIcon.allCases {
             let item = NSMenuItem(title: icon.title, action: nil, keyEquivalent: "")
-            let image = NSImage(systemSymbolName: icon.rawValue, accessibilityDescription: icon.title)?
-                .withSymbolConfiguration(config)
-            image?.isTemplate = true
-            item.image = image
+            item.image = icon.image(symbolConfiguration: config)
             button.menu?.addItem(item)
         }
         select(selection, in: button)

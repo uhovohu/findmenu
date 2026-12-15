@@ -54,10 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func updateStatusItemIcon() {
-        let icon = MenuBarIcon.current
-        let image = NSImage(systemSymbolName: icon.rawValue, accessibilityDescription: "Findmenu")
-        image?.isTemplate = true
-        statusItem.button?.image = image
+        statusItem.button?.image = MenuBarIcon.current.image()
     }
 
     private func makeStatusMenu() -> NSMenu {
