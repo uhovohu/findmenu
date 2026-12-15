@@ -60,7 +60,7 @@ struct GeneralPage: View {
                     Button("恢复默认…") { confirmingReset = true }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
 
             PageFooter()
         }
