@@ -391,7 +391,7 @@ struct MenusPage: View {
                 .lineLimit(1)
 
             Spacer(minLength: 8)
-            Text(store.config.sourceLabel(for: row.item.action)).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Text(store.config.sourceLabel(for: row.item.action)).font(.system(size: NSFont.smallSystemFontSize)).foregroundStyle(.secondary).lineLimit(1)
         }
         .padding(.leading, 42)
     }
