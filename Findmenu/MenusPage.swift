@@ -270,13 +270,13 @@ struct FileActionsPage: View {
                     return AnyView(
                         Text(entry.locationText).foregroundStyle(.secondary).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 2)
                     )
                 default:
                     return AnyView(
                         Text(store.config.fileActionDisplayTitle(for: entry, pending: store.pendingFileActionTitles)).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 2)
                     )
                 }
             }

@@ -38,7 +38,7 @@ struct AppsPage: View {
                             Text(app.displayName).lineLimit(1)
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 2)
                     )
                 }
             }
