@@ -19,7 +19,7 @@ extension Config.NewFile {
 extension Request.Group {
     var displayName: String {
         switch self {
-        case .container: return "访达（空白处）"
+        case .container: return "访达"
         case .items: return "文件"
         case .folders: return "文件夹"
         }
@@ -362,7 +362,7 @@ struct MenusPage: View {
 
     private func groupHeader(for group: Request.Group, state: NSControl.StateValue) -> some View {
         let isExpanded = expanded.contains(group)
-        return HStack(spacing: 8) {
+        return HStack(spacing: MenuRowLayout.checkboxToText) {
             Button {
                 if isExpanded { expanded.remove(group) } else { expanded.insert(group) }
             } label: {
@@ -371,6 +371,7 @@ struct MenusPage: View {
                     .frame(width: 12, height: 12).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.trailing, MenuRowLayout.chevronToCheckbox - MenuRowLayout.checkboxToText)
             TriStateCheckbox(state: state) { checked in store.config.setGroupEnabled(checked, for: group) }
             Text(group.displayName).lineLimit(1)
             Spacer()
@@ -378,7 +379,7 @@ struct MenusPage: View {
     }
 
     private func itemRow(_ row: MenuRow) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: MenuRowLayout.checkboxToText) {
             Toggle("", isOn: Binding(
                 get: { row.item.enabled },
                 set: { checked in store.config.update(row) { $0.enabled = checked } }
@@ -393,8 +394,16 @@ struct MenusPage: View {
             Spacer(minLength: 8)
             Text(store.config.sourceLabel(for: row.item.action)).font(.system(size: NSFont.smallSystemFontSize)).foregroundStyle(.secondary).lineLimit(1)
         }
-        .padding(.leading, 42)
+        .padding(.leading, MenuRowLayout.chevronWidth + MenuRowLayout.chevronToCheckbox + MenuRowLayout.childIndent)
     }
+}
+
+/// 间距照系统设置「键盘快捷键」里的列表量出。
+private enum MenuRowLayout {
+    static let chevronWidth: CGFloat = 12
+    static let chevronToCheckbox: CGFloat = 11.5
+    static let checkboxToText: CGFloat = 15.5
+    static let childIndent: CGFloat = 13
 }
 
 private struct TriStateCheckbox: NSViewRepresentable {

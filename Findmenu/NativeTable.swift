@@ -42,7 +42,7 @@ struct NativeTable<RowID: Equatable>: NSViewRepresentable {
         let table = NSTableView()
         table.style = .plain
         table.usesAlternatingRowBackgroundColors = true
-        table.rowHeight = 26
+        table.rowHeight = 24
         table.intercellSpacing = NSSize(width: 8, height: 0)
         table.allowsMultipleSelection = false
         table.allowsEmptySelection = true
