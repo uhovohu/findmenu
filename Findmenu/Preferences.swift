@@ -46,10 +46,10 @@ enum MenuBarIcon: String, CaseIterable {
     }
 
     /// 应用图标里的三条横杠：中间一条实心，上下两条半透明。
-    private static let barsImage = NSImage(size: NSSize(width: 14, height: 11), flipped: false) { _ in
+    private static let barsImage = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
         for (index, alpha) in [0.5, 1, 0.5].enumerated() {
             NSColor.black.withAlphaComponent(alpha).setFill()
-            let bar = NSRect(x: 0, y: CGFloat(index) * 4, width: 14, height: 3)
+            let bar = NSRect(x: 2, y: 3.5 + CGFloat(index) * 4, width: 14, height: 3)
             NSBezierPath(roundedRect: bar, xRadius: 0.9, yRadius: 0.9).fill()
         }
         return true
