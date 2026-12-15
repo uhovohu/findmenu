@@ -6,11 +6,10 @@ import UserNotifications
 
 @main
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     nonisolated static let repositoryURL = URL(string: "https://github.com/uhovohu/findmenu")!
 
     private var statusItem: NSStatusItem!
-    private lazy var statusMenu = makeStatusMenu()
     private lazy var settingsWindow = SettingsWindowController { [weak self] in
         self?.updateStatusItemIcon()
     }
@@ -42,11 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.autosaveName = "Findmenu"
         updateStatusItemIcon()
-        if let button = statusItem.button {
-            button.target = self
-            button.action = #selector(statusButtonClicked(_:))
-            button.sendAction(on: [.leftMouseDown])
-        }
+        statusItem.menu = makeStatusMenu()
     }
 
     private func updateStatusItemIcon() {
@@ -55,7 +50,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.delegate = self
 
         menu.addItem(withTitle: "关于 Findmenu", action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(.separator())
@@ -92,16 +86,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         main.addItem(appItem)
         main.addItem(editItem)
         NSApp.mainMenu = main
-    }
-
-    @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
-        guard NSApp.currentEvent?.type == .leftMouseDown else { return }
-        statusItem.menu = statusMenu
-        sender.performClick(nil)
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        statusItem.menu = nil
     }
 
     @objc private func showAbout() {
