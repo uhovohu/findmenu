@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 extension Config.App {
     var displayName: String {
@@ -84,7 +83,7 @@ extension Config {
                 add("复制到 \(folder.displayName)", Action(type: .copyTo, folder: folder.id))
             }
         }
-        if group == .folders { addCommands() }
+        if group != .items { addCommands() }
         if group == .container { add("新建文件", Action(type: .newFile)) }
         return result
     }
@@ -100,8 +99,26 @@ extension Config {
         return states.allSatisfy { $0 } ? .on : .mixed
     }
 
-    mutating func setFileAction(_ entry: FileActionEntry, enabled: Bool) {
+    func fileActionTitle(for spec: (title: String, kind: Config.Action.Kind),
+                         in groups: [Request.Group],
+                         pending: [String: String] = [:]) -> String {
+        for group in groups {
+            if let item = menus[group.rawValue]?.first(where: { $0.action.type == spec.kind }) {
+                return item.title
+            }
+        }
+        return pending[spec.kind.rawValue] ?? spec.title
+    }
+
+    func fileActionDisplayTitle(for entry: FileActionEntry, pending: [String: String] = [:]) -> String {
+        entry.items.map { fileActionTitle(for: $0, in: entry.groups, pending: pending) }.joined(separator: " / ")
+    }
+
+    mutating func setFileAction(_ entry: FileActionEntry, enabled: Bool, pending: inout [String: String]) {
         let kinds = Set(entry.items.map(\.kind))
+        let resolvedTitles = enabled ? Dictionary(uniqueKeysWithValues: entry.items.map {
+            ($0.kind, fileActionTitle(for: $0, in: entry.groups, pending: pending))
+        }) : [:]
         for group in entry.groups {
             var list = menus[group.rawValue] ?? []
             if enabled {
@@ -109,13 +126,39 @@ extension Config {
                     if let index = list.firstIndex(where: { $0.action.type == spec.kind }) {
                         list[index].enabled = true
                     } else {
-                        list.append(Item(title: spec.title, enabled: true, action: Action(type: spec.kind)))
+                        list.append(Item(title: resolvedTitles[spec.kind] ?? spec.title, enabled: true, action: Action(type: spec.kind)))
                     }
                 }
             } else {
                 list.removeAll { kinds.contains($0.action.type) }
             }
             menus[group.rawValue] = list
+        }
+        if enabled {
+            for spec in entry.items { pending.removeValue(forKey: spec.kind.rawValue) }
+        }
+    }
+
+    mutating func renameFileAction(_ entry: FileActionEntry, to titles: [String], pending: inout [String: String]) {
+        for (spec, rawTitle) in zip(entry.items, titles) {
+            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+            var found = false
+            for group in entry.groups {
+                guard var list = menus[group.rawValue] else { continue }
+                var changed = false
+                for index in list.indices where list[index].action.type == spec.kind {
+                    list[index].title = title
+                    changed = true
+                    found = true
+                }
+                if changed { menus[group.rawValue] = list }
+            }
+            if found {
+                pending.removeValue(forKey: spec.kind.rawValue)
+            } else {
+                pending[spec.kind.rawValue] = title
+            }
         }
     }
 
@@ -193,64 +236,137 @@ private enum TreeEntry: Identifiable {
         case .item(let row): return row.id
         }
     }
+
+    static func reorder(_ entries: [TreeEntry], config: Binding<Config>) -> (Int) -> NativeRowMove? {
+        { source in
+            guard case .item(let row) = entries[source], let index = row.itemIndex else { return nil }
+            let first = source - index
+            // 组末的插入线与下一组标题上方是同一条线，算作本组末尾
+            let last = first + (config.wrappedValue.menus[row.group.rawValue]?.count ?? 0)
+            return NativeRowMove(insertionRows: first...last) { destination in
+                config.wrappedValue.moveMenuItem(in: row.group, from: index, to: destination - first)
+            }
+        }
+    }
 }
 
 struct FileActionsPage: View {
-    @Binding var config: Config
+    @ObservedObject var store: ConfigStore
+    @State private var selection: String?
+    @State private var editingEntry: FileActionEntry?
+
+    private static let columns = [
+        NativeTableColumn("enabled", title: "启用", width: 48, alignment: .center),
+        NativeTableColumn("action", title: "操作"),
+        NativeTableColumn("location", title: "位置", width: 150),
+    ]
 
     var body: some View {
-        GroupedBox {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(FileActionEntry.all.enumerated()), id: \.element.id) { index, entry in
-                        HStack(spacing: 8) {
-                            TriStateCheckbox(state: config.fileActionState(for: entry)) { enabled in
-                                config.setFileAction(entry, enabled: enabled)
-                            }
-                            Text(entry.title).lineLimit(1)
-                            Spacer(minLength: 12)
-                            Text(entry.locationText).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        let selectedEntry = selection.flatMap { id in FileActionEntry.all.first { $0.id == id } }
+        VStack(alignment: .leading, spacing: 8) {
+            NativeTable(
+                rowIDs: FileActionEntry.all.map(\.id),
+                columns: Self.columns,
+                showsHeader: true,
+                selection: $selection
+            ) { row, colID in
+                let entry = FileActionEntry.all[row]
+                switch colID {
+                case "enabled":
+                    return AnyView(
+                        TriStateCheckbox(state: store.config.fileActionState(for: entry)) { enabled in
+                            store.config.setFileAction(entry, enabled: enabled, pending: &store.pendingFileActionTitles)
                         }
-                        .padding(.horizontal, 14).frame(minHeight: 30)
-                        .background(zebraBackground(index: index))
-                    }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    )
+                case "location":
+                    return AnyView(
+                        Text(entry.locationText).foregroundStyle(.secondary).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 6)
+                    )
+                default:
+                    return AnyView(
+                        Text(store.config.fileActionDisplayTitle(for: entry, pending: store.pendingFileActionTitles)).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 6)
+                    )
                 }
             }
-            .scrollContentBackground(.hidden)
+            .borderedFrame(height: 236)
+
+            Button("编辑…") {
+                editingEntry = selectedEntry
+            }
+            .disabled(selectedEntry == nil)
+
+            PageFooter()
+        }
+        .sheet(item: $editingEntry) { entry in
+            let fields: [RenameSheet.Field] = entry.items.count == 1
+                ? [.init(label: "名称：", initialValue: store.config.fileActionTitle(for: entry.items[0], in: entry.groups, pending: store.pendingFileActionTitles))]
+                : entry.items.map { .init(label: "\($0.title)：", initialValue: store.config.fileActionTitle(for: $0, in: entry.groups, pending: store.pendingFileActionTitles)) }
+            RenameSheet(
+                fields: fields,
+                onSave: { titles in
+                    store.config.renameFileAction(entry, to: titles, pending: &store.pendingFileActionTitles)
+                    editingEntry = nil
+                },
+                onCancel: { editingEntry = nil }
+            )
         }
     }
 }
 
 struct MenusPage: View {
-    @Binding var config: Config
+    @ObservedObject var store: ConfigStore
     @State private var expanded = Set(Request.Group.allCases)
-    @State private var editingRowID: String?
-    @State private var editingTitle = ""
-    @State private var draggingRow: MenuRow?
-    @FocusState private var focusedRowID: String?
+    @State private var selection: String?
+    @State private var editingRow: MenuRow?
 
     private var visibleEntries: [TreeEntry] {
         Request.Group.allCases.flatMap { group -> [TreeEntry] in
-            let rows = config.menuRows(for: group)
+            let rows = store.config.menuRows(for: group)
             return [.group(group, Config.groupState(rows))] + (expanded.contains(group) ? rows.map(TreeEntry.item) : [])
         }
     }
 
     var body: some View {
-        GroupedBox(description: "勾选要出现在右键菜单里的项，双击可改名，拖动可排序。") {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
-                        let stripe = zebraBackground(index: index)
-                        switch entry {
-                        case .group(let group, let state): groupHeader(for: group, state: state).background(stripe)
-                        case .item(let row): itemRow(row).background(stripe)
-                        }
-                    }
+        let entries = visibleEntries
+        let selectedMenuRow: MenuRow? = entries.lazy.compactMap { entry -> MenuRow? in
+            guard case .item(let row) = entry, row.id == selection else { return nil }
+            return row
+        }.first
+        VStack(alignment: .leading, spacing: 8) {
+            NativeTable(
+                rowIDs: entries.map(\.id),
+                columns: [NativeTableColumn("menu")],
+                selection: $selection,
+                reorder: TreeEntry.reorder(entries, config: $store.config)
+            ) { row, _ in
+                switch entries[row] {
+                case .group(let group, let state): return AnyView(groupHeader(for: group, state: state).padding(.horizontal, 8))
+                case .item(let item): return AnyView(itemRow(item).padding(.horizontal, 8))
                 }
-                .padding(.bottom, 6)
             }
-            .scrollContentBackground(.hidden)
+            .borderedFrame(height: 320)
+
+            Button("编辑…") {
+                editingRow = selectedMenuRow
+            }
+            .disabled(selectedMenuRow == nil)
+
+            PageFooter(caption: "勾选要出现在右键菜单里的项，拖动可排序；选中后点「编辑…」可改名。")
+        }
+        .sheet(item: $editingRow) { row in
+            RenameSheet(
+                fields: [.init(label: "名称：", initialValue: row.item.title)],
+                onSave: { titles in
+                    if let title = titles.first { store.config.renameRow(row, to: title) }
+                    editingRow = nil
+                },
+                onCancel: { editingRow = nil }
+            )
         }
     }
 
@@ -265,79 +381,30 @@ struct MenusPage: View {
                     .frame(width: 12, height: 12).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            TriStateCheckbox(state: state) { checked in config.setGroupEnabled(checked, for: group) }
-            Text(group.displayName).fontWeight(.medium).lineLimit(1)
+            TriStateCheckbox(state: state) { checked in store.config.setGroupEnabled(checked, for: group) }
+            Text(group.displayName).lineLimit(1)
             Spacer()
         }
-        .padding(.leading, 12).padding(.trailing, 14).frame(minHeight: 26)
     }
 
-    @ViewBuilder
     private func itemRow(_ row: MenuRow) -> some View {
-        let content = HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Toggle("", isOn: Binding(
                 get: { row.item.enabled },
-                set: { checked in config.update(row) { $0.enabled = checked } }
+                set: { checked in store.config.update(row) { $0.enabled = checked } }
             ))
             .toggleStyle(.checkbox)
             .labelsHidden()
 
-            if editingRowID == row.id {
-                TextField("", text: $editingTitle)
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
-                    .focused($focusedRowID, equals: row.id)
-                    .onSubmit { commitRename(row) }
-                    .onExitCommand { cancelRename() }
-                    .onChange(of: focusedRowID) { _, focused in
-                        if focused != row.id, editingRowID == row.id { commitRename(row) }
-                    }
-            } else {
-                Text(row.item.title)
-                    .foregroundStyle(row.item.enabled ? .primary : .secondary)
-                    .lineLimit(1)
-                    .onTapGesture(count: 2) {
-                        editingTitle = row.item.title
-                        editingRowID = row.id; focusedRowID = row.id
-                    }
-            }
+            Text(row.item.title)
+                .foregroundStyle(row.item.enabled ? .primary : .secondary)
+                .lineLimit(1)
 
             Spacer(minLength: 8)
-            Text(config.sourceLabel(for: row.item.action)).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Text(store.config.sourceLabel(for: row.item.action)).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
-        .padding(.leading, 44).padding(.trailing, 14).frame(minHeight: 26)
-
-        if row.itemIndex != nil {
-            content
-                .onDrag { draggingRow = row; return NSItemProvider(object: row.id as NSString) }
-                .onDrop(of: [.text], delegate: MenuRowDropDelegate(target: row, config: $config, dragging: $draggingRow))
-        } else {
-            content
-        }
+        .padding(.leading, 42)
     }
-
-    private func commitRename(_ row: MenuRow) { config.renameRow(row, to: editingTitle); cancelRename() }
-    private func cancelRename() { editingRowID = nil; focusedRowID = nil }
-}
-
-private struct MenuRowDropDelegate: DropDelegate {
-    let target: MenuRow
-    @Binding var config: Config
-    @Binding var dragging: MenuRow?
-
-    func dropEntered(info: DropInfo) {
-        guard let dragging, dragging.group == target.group, dragging.item.action != target.item.action,
-              let items = config.menus[target.group.rawValue],
-              let fromIndex = items.firstIndex(where: { $0.action == dragging.item.action }),
-              let toIndex = items.firstIndex(where: { $0.action == target.item.action }) else { return }
-        config.moveMenuItem(in: target.group, from: fromIndex, to: toIndex)
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: dragging?.group == target.group ? .move : .forbidden)
-    }
-
-    func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }
 }
 
 private struct TriStateCheckbox: NSViewRepresentable {

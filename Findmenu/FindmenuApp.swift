@@ -1,49 +1,32 @@
+import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import ServiceManagement
-import SwiftUI
 import UserNotifications
 
 @main
-struct FindmenuApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @Environment(\.openSettings) private var openSettings
-    @AppStorage(PrefKey.showMenuBarIcon) private var showMenuBarIcon = true
-    @AppStorage(PrefKey.menuBarIcon) private var menuBarIcon = MenuBarIcon.contextMenu
-
-    var body: some Scene {
-        let open = openSettings
-        let showSettings = {
-            NSApp.activate(ignoringOtherApps: true)
-            open()
-        }
-        let _ = (delegate.openSettings = showSettings)
-        MenuBarExtra("Findmenu", systemImage: menuBarIcon.rawValue, isInserted: $showMenuBarIcon) {
-            Button("设置…", action: showSettings)
-            Divider()
-            Button("退出 Findmenu") {
-                NSApp.terminate(nil)
-            }
-        }
-        Settings {
-            SettingsView()
-        }
-    }
-}
-
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    var openSettings: (() -> Void)?
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, NSMenuDelegate {
+    nonisolated static let repositoryURL = URL(string: "https://github.com/uhovohu/findmenu")!
 
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openSettings?()
-        return true
+    private var statusItem: NSStatusItem!
+    private lazy var statusMenu = makeStatusMenu()
+    private lazy var settingsWindow = SettingsWindowController { [weak self] in
+        self?.updateStatusItemIcon()
     }
 
-    // 常驻后台：关闭设置窗口（即便菜单栏图标已隐藏）也不退出进程
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         if !UserDefaults.standard.bool(forKey: "registeredLoginItem") {
@@ -56,6 +39,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         } catch {
             Task { await notify("初始化失败", error.localizedDescription) }
         }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.autosaveName = "Findmenu"
+        updateStatusItemIcon()
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(statusButtonClicked(_:))
+            button.sendAction(on: [.leftMouseDown])
+        }
+    }
+
+    private func updateStatusItemIcon() {
+        let icon = MenuBarIcon.current
+        let image = NSImage(systemSymbolName: icon.rawValue, accessibilityDescription: "Findmenu")
+        image?.isTemplate = true
+        statusItem.button?.image = image
+    }
+
+    private func makeStatusMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.delegate = self
+
+        let about = NSMenuItem(title: "关于 Findmenu", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        menu.addItem(about)
+        menu.addItem(.separator())
+
+        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
+
+        menu.addItem(NSMenuItem(title: "退出 Findmenu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        return menu
+    }
+
+    // Accessory app has no visible menu bar; install a hidden main menu so ⌘, ⌘Q and text editing shortcuts work in settings.
+    private func installMainMenu() {
+        let appMenu = NSMenu()
+        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "退出 Findmenu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let appItem = NSMenuItem()
+        appItem.submenu = appMenu
+        let editItem = NSMenuItem()
+        editItem.submenu = editMenu
+
+        let main = NSMenu()
+        main.addItem(appItem)
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
+
+    @objc private func statusButtonClicked(_ sender: NSStatusBarButton) {
+        guard NSApp.currentEvent?.type == .leftMouseDown else { return }
+        statusItem.menu = statusMenu
+        sender.performClick(nil)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem.menu = nil
+    }
+
+    @objc private func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    @objc private func showSettings() {
+        settingsWindow.show()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -96,12 +164,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         case .deletePermanently:
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "确定彻底删除 \(urls.count) 项？"
+            alert.messageText = "彻底删除 \(urls.count) 个项目？"
             var names = urls.prefix(10).map(\.lastPathComponent)
             if urls.count > 10 { names.append("等 \(urls.count - 10) 项") }
             alert.informativeText = names.joined(separator: "\n") + "\n\n这些项目不会移到废纸篓，删除后无法恢复。"
             alert.addButton(withTitle: "取消").keyEquivalent = "\r"
-            alert.addButton(withTitle: "彻底删除").hasDestructiveAction = true
+            alert.addButton(withTitle: "彻底删除")
             NSApp.activate(ignoringOtherApps: true)
             guard alert.runModal() == .alertSecondButtonReturn else { return }
             for url in urls { try FileManager.default.removeItem(at: url) }
