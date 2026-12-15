@@ -36,12 +36,17 @@ enum SettingsPage: String, CaseIterable {
         }
     }
 
-    // Shared SymbolConfiguration for consistent stroke weight; slight optical scale per glyph silhouette.
-    private var opticalScale: CGFloat {
+    /// 各图标在画布上的缩放与左下角相对画布中心的偏移（基于 20 号常规符号量出）。
+    /// 圆形和竖长的图标高 24，方形的高约 21.8；「新建文件」以文件本体为准对齐，加号挂在左下。
+    private var toolbarPlacement: (scale: CGFloat, dx: CGFloat, dy: CGFloat) {
         switch self {
-        case .general, .menus: return 0.95
-        case .folders: return 1.08
-        default: return 1.0
+        case .general: return (1.2, -14.1, -14.1)
+        case .apps: return (1.2706, -14.61, -13.02)
+        case .folders: return (1.2809, -17.45, -13.13)
+        case .newFiles: return (1.1294, -15.53, -17.37)
+        case .commands: return (1.2824, -17.95, -13.14)
+        case .fileActions: return (1.0105, -12.63, -13.77)
+        case .menus: return (1.2632, -14.21, -14.21)
         }
     }
 
@@ -50,11 +55,9 @@ enum SettingsPage: String, CaseIterable {
         guard let symbol = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
             .withSymbolConfiguration(config) else { return nil }
         let canvas: CGFloat = 32
-        let drawSize = NSSize(width: symbol.size.width * opticalScale, height: symbol.size.height * opticalScale)
-        let origin = NSPoint(
-            x: ((canvas - drawSize.width) / 2 * 2).rounded() / 2,
-            y: ((canvas - drawSize.height) / 2 * 2).rounded() / 2
-        )
+        let placement = toolbarPlacement
+        let drawSize = NSSize(width: symbol.size.width * placement.scale, height: symbol.size.height * placement.scale)
+        let origin = NSPoint(x: canvas / 2 + placement.dx, y: canvas / 2 + placement.dy)
         let image = NSImage(size: NSSize(width: canvas, height: canvas), flipped: false) { _ in
             symbol.draw(in: NSRect(origin: origin, size: drawSize))
             return true
