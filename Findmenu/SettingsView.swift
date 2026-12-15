@@ -1,284 +1,6 @@
 import AppKit
-import ApplicationServices
-import FinderSync
-import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
-import UserNotifications
-
-enum PrefKey {
-    static let menuBarIcon = "menuBarIcon"
-    static let fileActionTitles = "fileActionTitles"
-}
-
-enum MenuBarIcon: String, CaseIterable, Identifiable {
-    case bars = "findmenu.bars"
-    case contextMenu = "ellipsis.circle"
-    case list = "list.bullet"
-
-    init?(rawValue: String) {
-        switch rawValue {
-        case Self.bars.rawValue: self = .bars
-        case Self.contextMenu.rawValue, "cursorarrow.rays", "contextualmenu.and.cursorarrow": self = .contextMenu
-        case Self.list.rawValue: self = .list
-        default: return nil
-        }
-    }
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .bars: return "Findmenu"
-        case .contextMenu: return "右键菜单"
-        case .list: return "列表"
-        }
-    }
-
-    static var current: MenuBarIcon {
-        get { read(from: .standard) }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: PrefKey.menuBarIcon) }
-    }
-
-    static func read(from defaults: UserDefaults) -> MenuBarIcon {
-        defaults.string(forKey: PrefKey.menuBarIcon).flatMap(MenuBarIcon.init(rawValue:)) ?? .bars
-    }
-
-    func image(symbolConfiguration: NSImage.SymbolConfiguration? = nil) -> NSImage? {
-        let image: NSImage?
-        if self == .bars {
-            image = Self.barsImage
-        } else {
-            let symbol = NSImage(systemSymbolName: rawValue, accessibilityDescription: title)
-            image = symbolConfiguration.flatMap { symbol?.withSymbolConfiguration($0) } ?? symbol
-        }
-        image?.isTemplate = true
-        return image
-    }
-
-    /// 应用图标里的三条横杠：中间一条实心，上下两条半透明。
-    private static let barsImage = NSImage(size: NSSize(width: 14, height: 11), flipped: false) { _ in
-        for (index, alpha) in [0.5, 1, 0.5].enumerated() {
-            NSColor.black.withAlphaComponent(alpha).setFill()
-            let bar = NSRect(x: 0, y: CGFloat(index) * 4, width: 14, height: 3)
-            NSBezierPath(roundedRect: bar, xRadius: 0.9, yRadius: 0.9).fill()
-        }
-        return true
-    }
-}
-
-@MainActor
-final class ConfigStore: ObservableObject {
-    @Published var config = Config(apps: [], folders: [], newFiles: [], commands: [], menus: [:]) {
-        didSet { if canSave { try? config.write(to: fileURL) } }
-    }
-    @Published var pendingFileActionTitles: [String: String] {
-        didSet {
-            if pendingFileActionTitles.isEmpty {
-                defaults.removeObject(forKey: PrefKey.fileActionTitles)
-            } else {
-                defaults.set(pendingFileActionTitles, forKey: PrefKey.fileActionTitles)
-            }
-        }
-    }
-    private let fileURL: URL
-    private let defaults: UserDefaults
-    private var canSave = false
-
-    init(fileURL: URL = Config.file, defaults: UserDefaults = .standard) {
-        self.fileURL = fileURL
-        self.defaults = defaults
-        self.pendingFileActionTitles = defaults.dictionary(forKey: PrefKey.fileActionTitles) as? [String: String] ?? [:]
-    }
-
-    func reload() {
-        canSave = false
-        pendingFileActionTitles = defaults.dictionary(forKey: PrefKey.fileActionTitles) as? [String: String] ?? [:]
-        guard let loaded = try? Config.read(from: fileURL) else { return }
-        config = loaded
-        canSave = true
-    }
-
-    func resetToDefaults() {
-        pendingFileActionTitles = [:]
-        try? Config.installDefaults(overwrite: true)
-        reload()
-    }
-}
-
-struct GeneralPage: View {
-    @ObservedObject var store: ConfigStore
-    var onIconChange: () -> Void = {}
-
-    @State private var menuBarIcon = MenuBarIcon.current
-    @State private var launchAtLogin = false
-    @State private var finderExtensionEnabled = false
-    @State private var accessibilityTrusted = false
-    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
-    @State private var confirmingReset = false
-
-    private var notificationsAllowed: Bool {
-        notificationStatus == .authorized || notificationStatus == .provisional
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SettingsLayout.groupSpacing) {
-            Grid(
-                alignment: .leadingFirstTextBaseline,
-                horizontalSpacing: SettingsLayout.columnSpacing,
-                verticalSpacing: SettingsLayout.rowSpacing
-            ) {
-                formRow("") {
-                    Toggle("登录时启动", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
-                        .toggleStyle(.checkbox)
-                }
-                formRow("图标：") {
-                    MenuBarIconPicker(selection: Binding(
-                        get: { menuBarIcon },
-                        set: { value in
-                            menuBarIcon = value
-                            MenuBarIcon.current = value
-                            onIconChange()
-                        }
-                    ))
-                    .fixedSize()
-                }
-
-                formRow("访达扩展：", topGap: true) {
-                    permissionControls(granted: finderExtensionEnabled, grantedText: "已开启", deniedText: "未开启") {
-                        FIFinderSyncController.showExtensionManagementInterface()
-                    }
-                }
-                formRow("辅助功能：") {
-                    permissionControls(granted: accessibilityTrusted, grantedText: "已授权", deniedText: "未授权") {
-                        openSystemSettings("com.apple.preference.security?Privacy_Accessibility")
-                    }
-                }
-                formRow("通知：") {
-                    permissionControls(granted: notificationsAllowed, grantedText: "已允许", deniedText: "未允许", action: authorizeNotifications)
-                }
-
-                formRow("配置：", topGap: true) {
-                    Button("恢复默认…") { confirmingReset = true }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            PageFooter()
-        }
-        .onAppear(perform: refresh)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refresh() }
-        .alert("恢复默认设置？", isPresented: $confirmingReset) {
-            Button("恢复默认", action: store.resetToDefaults)
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("当前配置将被替换为默认设置，此操作无法撤销。")
-        }
-    }
-
-    @ViewBuilder
-    private func formRow<Content: View>(_ label: String, topGap: Bool = false, @ViewBuilder content: () -> Content) -> some View {
-        let gap: CGFloat = topGap ? SettingsLayout.groupSpacing - SettingsLayout.rowSpacing : 0
-        GridRow(alignment: .firstTextBaseline) {
-            Text(label)
-                .gridColumnAlignment(.trailing)
-                .padding(.top, gap)
-            content()
-                .gridColumnAlignment(.leading)
-                .padding(.top, gap)
-        }
-    }
-
-    @ViewBuilder
-    private func permissionControls(granted: Bool, grantedText: String, deniedText: String, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            Text(granted ? grantedText : deniedText).foregroundStyle(.secondary)
-            if !granted {
-                Button("去授权…", action: action)
-            }
-        }
-    }
-
-    private func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
-        } catch {}
-        launchAtLogin = SMAppService.mainApp.status == .enabled
-    }
-
-    private func authorizeNotifications() {
-        if notificationStatus == .notDetermined {
-            Task {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-                refresh()
-            }
-        } else {
-            openSystemSettings("com.apple.Notifications-Settings.extension")
-        }
-    }
-
-    private func openSystemSettings(_ target: String) {
-        if let url = URL(string: "x-apple.systempreferences:\(target)") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    private func refresh() {
-        menuBarIcon = MenuBarIcon.current
-        launchAtLogin = SMAppService.mainApp.status == .enabled
-        finderExtensionEnabled = FIFinderSyncController.isExtensionEnabled
-        accessibilityTrusted = AXIsProcessTrusted()
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        Task {
-            notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        }
-    }
-}
-
-private struct MenuBarIconPicker: NSViewRepresentable {
-    @Binding var selection: MenuBarIcon
-
-    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
-
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.changed(_:))
-        button.setContentHuggingPriority(.required, for: .horizontal)
-        button.setContentHuggingPriority(.required, for: .vertical)
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-        for icon in MenuBarIcon.allCases {
-            let item = NSMenuItem(title: icon.title, action: nil, keyEquivalent: "")
-            item.image = icon.image(symbolConfiguration: config)
-            button.menu?.addItem(item)
-        }
-        select(selection, in: button)
-        return button
-    }
-
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.selection = $selection
-        select(selection, in: button)
-    }
-
-    private func select(_ icon: MenuBarIcon, in button: NSPopUpButton) {
-        guard let index = MenuBarIcon.allCases.firstIndex(of: icon),
-              button.indexOfSelectedItem != index else { return }
-        button.selectItem(at: index)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var selection: Binding<MenuBarIcon>
-        init(selection: Binding<MenuBarIcon>) { self.selection = selection }
-        @objc func changed(_ sender: NSPopUpButton) {
-            let index = sender.indexOfSelectedItem
-            guard MenuBarIcon.allCases.indices.contains(index) else { return }
-            selection.wrappedValue = MenuBarIcon.allCases[index]
-        }
-    }
-}
 
 struct AppsPage: View {
     @ObservedObject var store: ConfigStore
@@ -301,15 +23,10 @@ struct AppsPage: View {
             ) { row, colID in
                 let app = store.config.apps[row]
                 switch colID {
-                case "target":
+                case "target", "icon":
+                    let keyPath = colID == "target" ? \Config.App.withTarget : \Config.App.showIcon
                     return AnyView(
-                        Toggle("", isOn: binding(for: app.id, keyPath: \.withTarget))
-                            .toggleStyle(.checkbox).labelsHidden()
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    )
-                case "icon":
-                    return AnyView(
-                        Toggle("", isOn: binding(for: app.id, keyPath: \.showIcon))
+                        Toggle("", isOn: binding(for: app.id, keyPath: keyPath))
                             .toggleStyle(.checkbox).labelsHidden()
                             .frame(maxWidth: .infinity, alignment: .center)
                     )
@@ -354,7 +71,7 @@ struct AppsPage: View {
         panel.prompt = "添加"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let id = UUID().uuidString
-        store.config.apps.append(.init(id: id, path: url.path, withTarget: true))
+        store.config.apps.append(.init(id: id, path: url.path))
         selection = id
     }
 
@@ -521,7 +238,7 @@ struct NewFileSheet: View {
     @State private var templateName: String?
     @State private var pendingTemplateURL: URL?
 
-    init(existing: Config.NewFile? = nil, onSave: @escaping (Config.NewFile) -> Void, onCancel: @escaping () -> Void) {
+    init(existing: Config.NewFile?, onSave: @escaping (Config.NewFile) -> Void, onCancel: @escaping () -> Void) {
         self.existing = existing; self.onSave = onSave; self.onCancel = onCancel
         _title = State(initialValue: existing?.title ?? "")
         _ext = State(initialValue: existing?.ext ?? "")
@@ -654,7 +371,7 @@ struct CommandSheet: View {
     @State private var confirm: Bool
     @State private var notify: Bool
 
-    init(existing: Config.Command? = nil, onSave: @escaping (Config.Command) -> Void, onCancel: @escaping () -> Void) {
+    init(existing: Config.Command?, onSave: @escaping (Config.Command) -> Void, onCancel: @escaping () -> Void) {
         self.existing = existing; self.onSave = onSave; self.onCancel = onCancel
         _name = State(initialValue: existing?.name ?? "")
         _command = State(initialValue: existing?.command ?? "")

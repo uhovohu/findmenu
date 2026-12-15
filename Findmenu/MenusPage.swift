@@ -73,8 +73,9 @@ extension Config {
             for command in commands { add(command.displayName, Action(type: .runCommand, command: command.id)) }
         }
         for app in apps { add("用 \(app.displayName) 打开", Action(type: .openApp, app: app.id)) }
-        if group == .items { addCommands() }
-        if group != .items {
+        if group == .items {
+            addCommands()
+        } else {
             for folder in folders { add("前往 \(folder.displayName)", Action(type: .goTo, folder: folder.id)) }
         }
         if group != .container {
@@ -101,7 +102,7 @@ extension Config {
 
     func fileActionTitle(for spec: (title: String, kind: Config.Action.Kind),
                          in groups: [Request.Group],
-                         pending: [String: String] = [:]) -> String {
+                         pending: [String: String]) -> String {
         for group in groups {
             if let item = menus[group.rawValue]?.first(where: { $0.action.type == spec.kind }) {
                 return item.title
@@ -110,7 +111,7 @@ extension Config {
         return pending[spec.kind.rawValue] ?? spec.title
     }
 
-    func fileActionDisplayTitle(for entry: FileActionEntry, pending: [String: String] = [:]) -> String {
+    func fileActionDisplayTitle(for entry: FileActionEntry, pending: [String: String]) -> String {
         entry.items.map { fileActionTitle(for: $0, in: entry.groups, pending: pending) }.joined(separator: " / ")
     }
 
@@ -140,25 +141,16 @@ extension Config {
     }
 
     mutating func renameFileAction(_ entry: FileActionEntry, to titles: [String], pending: inout [String: String]) {
-        for (spec, rawTitle) in zip(entry.items, titles) {
-            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { continue }
+        for (spec, title) in zip(entry.items, titles) {
             var found = false
             for group in entry.groups {
-                guard var list = menus[group.rawValue] else { continue }
-                var changed = false
+                guard let list = menus[group.rawValue] else { continue }
                 for index in list.indices where list[index].action.type == spec.kind {
-                    list[index].title = title
-                    changed = true
+                    menus[group.rawValue]?[index].title = title
                     found = true
                 }
-                if changed { menus[group.rawValue] = list }
             }
-            if found {
-                pending.removeValue(forKey: spec.kind.rawValue)
-            } else {
-                pending[spec.kind.rawValue] = title
-            }
+            pending[spec.kind.rawValue] = found ? nil : title
         }
     }
 
@@ -211,11 +203,6 @@ extension Config {
             var item = row.item; change(&item); items.append(item)
         }
         menus[row.group.rawValue] = items
-    }
-
-    mutating func renameRow(_ row: MenuRow, to newTitle: String) {
-        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { update(row) { $0.title = trimmed } }
     }
 
     mutating func moveMenuItem(in group: Request.Group, from source: Int, to destination: Int) {
@@ -303,9 +290,12 @@ struct FileActionsPage: View {
             PageFooter()
         }
         .sheet(item: $editingEntry) { entry in
-            let fields: [RenameSheet.Field] = entry.items.count == 1
-                ? [.init(label: "名称：", initialValue: store.config.fileActionTitle(for: entry.items[0], in: entry.groups, pending: store.pendingFileActionTitles))]
-                : entry.items.map { .init(label: "\($0.title)：", initialValue: store.config.fileActionTitle(for: $0, in: entry.groups, pending: store.pendingFileActionTitles)) }
+            let fields = entry.items.map { spec in
+                RenameSheet.Field(
+                    label: entry.items.count == 1 ? "名称：" : "\(spec.title)：",
+                    initialValue: store.config.fileActionTitle(for: spec, in: entry.groups, pending: store.pendingFileActionTitles)
+                )
+            }
             RenameSheet(
                 fields: fields,
                 onSave: { titles in
@@ -362,7 +352,7 @@ struct MenusPage: View {
             RenameSheet(
                 fields: [.init(label: "名称：", initialValue: row.item.title)],
                 onSave: { titles in
-                    if let title = titles.first { store.config.renameRow(row, to: title) }
+                    if let title = titles.first { store.config.update(row) { $0.title = title } }
                     editingRow = nil
                 },
                 onCancel: { editingRow = nil }

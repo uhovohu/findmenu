@@ -1,13 +1,16 @@
 import Foundation
 
-struct Config: Codable, Equatable {
-    struct App: Codable, Equatable, Identifiable {
+struct Config: Codable {
+    struct App: Codable {
         var id, path: String
         var withTarget: Bool
         var showIcon: Bool
 
-        init(id: String, path: String, withTarget: Bool, showIcon: Bool = true) {
-            self.id = id; self.path = path; self.withTarget = withTarget; self.showIcon = showIcon
+        init(id: String, path: String) {
+            self.id = id
+            self.path = path
+            withTarget = true
+            showIcon = true
         }
 
         init(from decoder: Decoder) throws {
@@ -19,16 +22,16 @@ struct Config: Codable, Equatable {
         }
     }
 
-    struct Folder: Codable, Equatable, Identifiable {
+    struct Folder: Codable {
         var id, path: String
     }
 
-    struct NewFile: Codable, Equatable {
+    struct NewFile: Codable {
         var ext: String
         var title, template: String?
     }
 
-    struct Command: Codable, Equatable, Identifiable {
+    struct Command: Codable {
         var id: String
         var name: String?
         var command: String
@@ -47,7 +50,7 @@ struct Config: Codable, Equatable {
         }
     }
 
-    struct Item: Codable, Equatable {
+    struct Item: Codable {
         var title: String
         var enabled: Bool
         var action: Action

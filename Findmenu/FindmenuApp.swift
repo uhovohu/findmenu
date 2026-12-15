@@ -23,10 +23,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         withExtendedLifetime(delegate) { app.run() }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
-    }
-
     func applicationWillFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         if !UserDefaults.standard.bool(forKey: "registeredLoginItem") {
@@ -61,28 +57,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let menu = NSMenu()
         menu.delegate = self
 
-        let about = NSMenuItem(title: "关于 Findmenu", action: #selector(showAbout), keyEquivalent: "")
-        about.target = self
-        menu.addItem(about)
+        menu.addItem(withTitle: "关于 Findmenu", action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(.separator())
-
-        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        menu.addItem(.separator())
-
-        menu.addItem(NSMenuItem(title: "退出 Findmenu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        addAppCommands(to: menu)
         return menu
+    }
+
+    private func addAppCommands(to menu: NSMenu) {
+        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 Findmenu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
     // Accessory app has no visible menu bar; install a hidden main menu so ⌘, ⌘Q and text editing shortcuts work in settings.
     private func installMainMenu() {
         let appMenu = NSMenu()
-        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
-        appMenu.addItem(settings)
-        appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "退出 Findmenu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        addAppCommands(to: appMenu)
 
         let editMenu = NSMenu(title: "编辑")
         editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
