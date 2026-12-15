@@ -1,7 +1,7 @@
 name: Findmenu
 options:
   deploymentTarget:
-    macOS: '13.0'
+    macOS: '14.0'
 settings:
   SWIFT_VERSION: '5.0'
   CURRENT_PROJECT_VERSION: 1

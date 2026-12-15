@@ -51,6 +51,34 @@ extension Config.NewFile {
     }
 }
 
+func createFolder(in directory: URL) throws -> URL {
+    try uniqueDestination(directory.appending(component: "未命名文件夹")) {
+        try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: false)
+    }
+}
+
+func copyText(_ urls: [URL], namesOnly: Bool) -> String {
+    urls.map { namesOnly ? $0.lastPathComponent : $0.path }.joined(separator: "\n")
+}
+
+func setHidden(_ hidden: Bool, for urls: [URL]) throws {
+    var values = URLResourceValues()
+    values.isHidden = hidden
+    for var url in urls { try url.setResourceValues(values) }
+}
+
+func cut(_ urls: [URL], record: URL = Config.cutFile) throws {
+    try JSONEncoder().encode(urls.map(\.path)).write(to: record, options: .atomic)
+}
+
+func paste(into folder: URL, record: URL = Config.cutFile) async throws {
+    let data = try Data(contentsOf: record)
+    let paths = try JSONDecoder().decode([String].self, from: data)
+    let sources = paths.filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    try await transfer(sources, to: folder, move: true)
+    if try Data(contentsOf: record) == data { try FileManager.default.removeItem(at: record) }
+}
+
 func transfer(_ urls: [URL], to folder: URL, move: Bool) async throws {
     for source in urls {
         _ = try uniqueDestination(folder.appending(component: source.lastPathComponent)) { destination in

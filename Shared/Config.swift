@@ -55,7 +55,8 @@ struct Config: Codable, Equatable {
 
     struct Action: Codable, Hashable {
         enum Kind: String, Codable {
-            case openApp, goTo, newFile, runCommand, moveTo, copyTo, airDrop, cut, paste
+            case openApp, goTo, newFile, runCommand, moveTo, copyTo, airDrop
+            case cut, paste, copyPath, copyName, deletePermanently, hide, unhide, toggleHiddenFiles, newFolder
         }
         var type: Kind
         var app, folder, command: String?
@@ -72,8 +73,14 @@ struct Config: Codable, Equatable {
     static let file = directory.appending(path: "config.json")
     static let cutFile = directory.appending(path: "cut.json")
 
+    var cutEnabled: Bool {
+        menus.values.contains { $0.contains { $0.enabled && $0.action.type == .cut } }
+    }
+
     static func read(from url: URL = file) throws -> Config {
-        try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
+        var config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
+        config.removeMenuItems { $0.action.type == .paste }
+        return config
     }
 
     func write(to url: URL = file) throws {
@@ -109,6 +116,7 @@ struct Config: Codable, Equatable {
 }
 
 struct Request {
+    static let pasteIndex = -1
     enum Group: String, CaseIterable {
         case container, items, folders
     }

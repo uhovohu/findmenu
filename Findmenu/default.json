@@ -13,17 +13,16 @@
   "menus": {
     "container": [
       { "title": "新建文件", "action": { "type": "newFile" }, "enabled": true },
-      { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true },
-      { "title": "粘贴", "action": { "type": "paste" }, "enabled": true }
+      { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true }
     ],
     "items": [
-      { "title": "AirDrop", "action": { "type": "airDrop" }, "enabled": true },
-      { "title": "剪切", "action": { "type": "cut" }, "enabled": true }
+      { "title": "剪切", "action": { "type": "cut" }, "enabled": true },
+      { "title": "AirDrop", "action": { "type": "airDrop" }, "enabled": true }
     ],
     "folders": [
+      { "title": "剪切", "action": { "type": "cut" }, "enabled": true },
       { "title": "终端", "action": { "type": "openApp", "app": "tabby" }, "enabled": true },
-      { "title": "AirDrop", "action": { "type": "airDrop" }, "enabled": true },
-      { "title": "剪切", "action": { "type": "cut" }, "enabled": true }
+      { "title": "AirDrop", "action": { "type": "airDrop" }, "enabled": true }
     ]
   }
 }

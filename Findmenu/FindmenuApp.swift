@@ -1,3 +1,5 @@
+import ApplicationServices
+import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -5,28 +7,43 @@ import UserNotifications
 @main
 struct FindmenuApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(PrefKey.showMenuBarIcon) private var showMenuBarIcon = true
+    @AppStorage(PrefKey.menuBarIcon) private var menuBarIcon = MenuBarIcon.contextMenu
 
     var body: some Scene {
-        MenuBarExtra("Findmenu", systemImage: "contextualmenu.and.cursorarrow") {
-            Button("设置…") {
-                openWindow(id: "settings")
-                NSApp.activate(ignoringOtherApps: true)
-            }
+        let open = openSettings
+        let showSettings = {
+            NSApp.activate(ignoringOtherApps: true)
+            open()
+        }
+        let _ = (delegate.openSettings = showSettings)
+        MenuBarExtra("Findmenu", systemImage: menuBarIcon.rawValue, isInserted: $showMenuBarIcon) {
+            Button("设置…", action: showSettings)
             Divider()
             Button("退出 Findmenu") {
                 NSApp.terminate(nil)
             }
         }
-        Window("Findmenu 设置", id: "settings") {
+        Settings {
             SettingsView()
         }
-        .defaultSize(width: 760, height: 640)
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    var openSettings: (() -> Void)?
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings?()
+        return true
+    }
+
+    // 常驻后台：关闭设置窗口（即便菜单栏图标已隐藏）也不退出进程
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
     func applicationWillFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         if !UserDefaults.standard.bool(forKey: "registeredLoginItem") {
@@ -46,6 +63,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             Task {
                 do {
                     let config = try Config.read()
+                    if request.index == Request.pasteIndex {
+                        guard config.cutEnabled, request.group != .items else { throw ConfigError() }
+                        try await paste(into: request.urls[0])
+                        return
+                    }
                     guard let entries = config.menus[request.group.rawValue], entries.indices.contains(request.index),
                           entries[request.index].enabled else { throw ConfigError() }
                     try await perform(entries[request.index], request, config)
@@ -61,22 +83,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let urls = request.urls
         let workspace = NSWorkspace.shared
         switch action.type {
+        case .cut:
+            try cut(urls)
+        case .paste:
+            throw ConfigError()
+        case .copyPath, .copyName:
+            let clipboard = NSPasteboard.general
+            clipboard.clearContents()
+            clipboard.setString(copyText(urls, namesOnly: action.type == .copyName), forType: .string)
+        case .hide, .unhide:
+            try setHidden(action.type == .hide, for: urls)
+        case .deletePermanently:
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "确定彻底删除 \(urls.count) 项？"
+            var names = urls.prefix(10).map(\.lastPathComponent)
+            if urls.count > 10 { names.append("等 \(urls.count - 10) 项") }
+            alert.informativeText = names.joined(separator: "\n") + "\n\n这些项目不会移到废纸篓，删除后无法恢复。"
+            alert.addButton(withTitle: "取消").keyEquivalent = "\r"
+            alert.addButton(withTitle: "彻底删除").hasDestructiveAction = true
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            for url in urls { try FileManager.default.removeItem(at: url) }
+        case .toggleHiddenFiles:
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+            guard AXIsProcessTrustedWithOptions(options as CFDictionary),
+                  let finder = workspace.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else { return }
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_Period), keyDown: down)
+                event?.flags = [.maskShift, .maskCommand]
+                event?.postToPid(finder.processIdentifier)
+            }
+        case .newFolder:
+            let created = try createFolder(in: urls[0])
+            workspace.activateFileViewerSelecting([created])
         case .airDrop:
             guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: urls) else {
                 throw CocoaError(.featureUnsupported)
             }
             NSApp.activate(ignoringOtherApps: true)
             service.perform(withItems: urls)
-        case .cut:
-            try JSONEncoder().encode(urls.map(\.path)).write(to: Config.cutFile, options: .atomic)
-        case .paste:
-            let record = try Data(contentsOf: Config.cutFile)
-            let paths = try JSONDecoder().decode([String].self, from: record)
-            let sources = paths.filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
-            try await transfer(sources, to: urls[0], move: true)
-            if try Data(contentsOf: Config.cutFile) == record {
-                try FileManager.default.removeItem(at: Config.cutFile)
-            }
         case .openApp:
             guard let app = config.apps.first(where: { $0.id == action.app }) else { throw ConfigError() }
             let application = URL(fileURLWithPath: app.path)
