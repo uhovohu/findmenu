@@ -44,7 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func updateStatusItemIcon() {
-        statusItem.button?.image = MenuBarIcon.current.image()
+        // 名字固定为应用名，不随图标样式变：旁白和菜单栏管理软件都靠它认出这个图标。
+        let image = MenuBarIcon.current.image()?.copy() as? NSImage
+        image?.accessibilityDescription = "Findmenu"
+        statusItem.button?.image = image
+        statusItem.button?.setAccessibilityLabel("Findmenu")
     }
 
     private func makeStatusMenu() -> NSMenu {
