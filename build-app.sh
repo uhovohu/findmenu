@@ -22,6 +22,8 @@ plugin=Contents/PlugIns/FindmenuFinderSync.appex
 codesign --force --sign "$identity" --entitlements FindmenuFinderSync/FindmenuFinderSync.entitlements "$app/$plugin"
 codesign --force --sign "$identity" --entitlements Findmenu/Findmenu.entitlements "$app"
 codesign --verify --deep --strict "$app"
+# 编译产物与已安装的应用是同一个标识，从系统登记里注销，免得系统认到这份副本。
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PWD/$app" >/dev/null 2>&1 || true
 
 if [[ ${1:-} == --install ]]; then
   destination=/Applications/Findmenu.app
